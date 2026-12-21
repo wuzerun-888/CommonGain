@@ -46,6 +46,15 @@
         entry: 'apps/commongain-chat/index.html',
         config: 'apps/commongain-chat/app.config.js',
         description: '沟通与轻社交：单聊、群聊、通讯录（好友双向确认）、广场动态，无广告、无算法推荐、不拉人头。'
+      },
+      {
+        id: 'commongain',
+        name: '共盈',
+        type: 'app',
+        stage: 'prototype',
+        entry: 'apps/commongain/index.html',
+        config: 'apps/commongain/app.config.js',
+        description: '统一 APP 公开版：一个入口聚合生活（电商生态）、沟通（信息生态）、议事（协同治理）与透明账本，一个账户累计贡献。'
       }
     ]
   };

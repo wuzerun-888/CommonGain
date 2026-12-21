@@ -19,3 +19,5 @@ jobs:
         run: node tests/scenario-apps.test.js
       - name: 场景 App 交互测试
         run: node tests/scenario-apps-interaction.test.js
+      - name: 统一 APP 静态与交互测试
+        run: node tests/unified-app.test.js

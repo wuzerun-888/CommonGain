@@ -8,10 +8,11 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node shared/engine/test/engine.test.js && node tests/scenario-apps.test.js && node tests/scenario-apps-interaction.test.js",
+    "test": "node shared/engine/test/engine.test.js && node tests/scenario-apps.test.js && node tests/scenario-apps-interaction.test.js && node tests/unified-app.test.js",
     "test:engine": "node shared/engine/test/engine.test.js",
     "test:scenario": "node tests/scenario-apps.test.js",
-    "test:interaction": "node tests/scenario-apps-interaction.test.js"
+    "test:interaction": "node tests/scenario-apps-interaction.test.js",
+    "test:unified": "node tests/unified-app.test.js"
   },
   "keywords": [
     "cooperative",
