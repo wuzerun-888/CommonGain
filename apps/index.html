@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f5f1">
+<title>共盈计划 CommonGain · 场景原型入口</title>
+<style>
+  :root{color-scheme:light;--bg:#f4f5f1;--card:#fff;--ink:#1c2420;--ink2:#55625b;--ink3:#8a968f;--line:#e6e9e3;--green:#1f7a5c;--green-dark:#165a44;--soft:#e6f2ec;--orange:#e0672f;--orange-soft:#fdf0e8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.65;-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  .wrap{width:min(980px,calc(100% - 40px));margin:0 auto;padding:44px 0 40px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:46px}
+  .brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-size:16px;font-weight:800}
+  .mark{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--green);color:#fff;font-size:17px}
+  .header-note{font-size:12px;color:var(--ink3)}
+  .hero{max-width:680px;margin-bottom:38px}
+  .eyebrow{margin:0 0 10px;color:var(--green);font-size:11.5px;font-weight:800;letter-spacing:.14em}
+  h1{margin:0;font-size:clamp(30px,5.4vw,44px);line-height:1.2;letter-spacing:-.03em;font-weight:800}
+  .hero p{margin:16px 0 0;color:var(--ink2);font-size:15px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:26px}
+  .card{display:flex;flex-direction:column;min-height:212px;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--card);text-decoration:none;transition:transform .16s,border-color .16s,box-shadow .16s}
+  .card:hover{transform:translateY(-2px);border-color:#bcdccd;box-shadow:0 12px 26px rgba(28,36,32,.08)}
+  .tag{width:max-content;margin-bottom:14px;padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--green-dark);font-size:11px;font-weight:700}
+  .card h2{margin:0;font-size:20px;font-weight:800;letter-spacing:-.01em}
+  .card p{margin:8px 0 18px;color:var(--ink2);font-size:13px}
+  .action{margin-top:auto;color:var(--green-dark);font-size:13px;font-weight:700}
+  .principle{margin-bottom:22px;padding:16px 18px;border-radius:14px;background:var(--soft);color:#2f5245;font-size:12.5px}
+  .principle strong{color:var(--green-dark)}
+  .notes{margin:0;padding:0 0 0 18px;color:var(--ink2);font-size:12.5px;line-height:1.95}
+  footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:var(--ink3);font-size:11px;line-height:1.8}
+  @media(max-width:760px){.wrap{width:min(100% - 28px,560px);padding-top:26px}header{margin-bottom:34px}.header-note{display:none}.grid{grid-template-columns:1fr}.card{min-height:auto}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <span class="brand"><span class="mark">共</span><span>共盈计划 CommonGain</span></span>
+    <span class="header-note">早期构建阶段 · 场景原型</span>
+  </header>
+
+  <section class="hero">
+    <p class="eyebrow">COMMONGAIN · OPEN PROTOTYPES</p>
+    <h1>从一件小事开始，<br>把贡献和规则摊开来讲。</h1>
+    <p>下面三个场景原型都是纯前端页面：不需要安装、不需要登录、不连后端，数据只保存在你自己的浏览器里。打开任意一个即可体验，看完欢迎去仓库 Issue 里挑错。</p>
+  </section>
+
+  <section class="grid" aria-label="三个场景原型">
+    <a class="card" href="commongain-life/index.html">
+      <span class="tag">购物 · 民生</span>
+      <h2>共盈生活</h2>
+      <p>身边小店，值得被看见：真实体验分享、有用验证、贡献记录。不涉及支付、下单或配送。</p>
+      <span class="action">打开共盈生活 →</span>
+    </a>
+    <a class="card" href="commongain-council/index.html">
+      <span class="tag">治理 · 提案</span>
+      <h2>共盈议事</h2>
+      <p>规则由参与者共同讨论：发起提案、公开讨论、一人一票表决，门槛与进度实时可见。</p>
+      <span class="action">打开共盈议事 →</span>
+    </a>
+    <a class="card" href="commongain-ledger/index.html">
+      <span class="tag">账本 · 预演</span>
+      <h2>透明账本</h2>
+      <p>每一笔分账，都能自己算一遍：毛收入拆分、保底 30% + 贡献 70% + 3% 封顶、税前/代扣/税后。</p>
+      <span class="action">打开透明账本 →</span>
+    </a>
+  </section>
+
+  <section class="principle">
+    <strong>先看这几条：</strong>所有金额均为<strong>预演（税前）</strong>，分账以当期真实收入为前提、可能为零，不承诺任何收益；贡献记录不可交易、不可提现；平台不设资金池、不接受投资或捐赠；演示数据均为虚构。参与者指使用平台的用户，开发与参与共建者的报酬从发展基金列支。
+  </section>
+
+  <ul class="notes">
+    <li>三个原型互相独立，各自的数据分开保存；在「我的」里可以一键重置演示数据。</li>
+    <li>想看规则与边界：进入任意原型里的「规则」页；想参与讨论或挑错：去仓库的 Issue 区。</li>
+    <li>工程约定与目录结构见仓库 <code>docs/architecture/应用架构.md</code>，贡献方式见 <code>CONTRIBUTING.md</code>。</li>
+  </ul>
+
+  <footer>
+    共盈计划 CommonGain · 开源工程原型，持续接受公开审视。许可：AGPL-3.0-or-later。<br>
+    本页面仅为原型入口，不构成法律、税务或投资建议，也不构成任何要约或承诺；不涉及政治主张，不做任何对抗性比较。
+  </footer>
+</main>
+</body>
+</html>
