@@ -28,3 +28,6 @@ secrets/
 .cache/
 coverage/
 .workbuddy/
+
+# ---- 本地内部草稿与旧原型（不公开） ----
+local/
