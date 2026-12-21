@@ -7,6 +7,7 @@
 ```bash
 git clone https://github.com/wuzerun-888/CommonGain.git
 cd CommonGain
+node shared/engine/test/engine.test.js       # 引擎测试，应 50 项全过
 node tests/scenario-apps.test.js            # 场景 App 静态校验，应全部通过
 node tests/scenario-apps-interaction.test.js # 场景 App 交互测试，应 42 项全过
 ```
@@ -31,7 +32,7 @@ node tests/scenario-apps-interaction.test.js # 场景 App 交互测试，应 42 
 | 分支 | `main` 为稳定线；功能 `feat/xxx`、修复 `fix/xxx`、文档 `docs/xxx` |
 | Commit | Conventional Commits：`feat(ledger): 增加逐笔明细示例` |
 | 粒度 | 一个 PR 只做一件事；超过 ~300 行先开 Issue 对齐方案 |
-| 必跑 | `node tests/scenario-apps.test.js` 与 `node tests/scenario-apps-interaction.test.js`；**动算法必须新增测试用例** |
+| 必跑 | `node shared/engine/test/engine.test.js`、`node tests/scenario-apps.test.js`、`node tests/scenario-apps-interaction.test.js`；**动算法必须新增测试用例** |
 | 同步 | 改 `shared/app-kit/` 或 `shared/sdk/browser/common-gain.js` 后，必须同步到全部场景 App 拷贝 |
 | 禁止 | 密钥/`.env`、构建产物、与改动无关的格式化噪音 |
 
