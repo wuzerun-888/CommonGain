@@ -237,7 +237,7 @@
         '<div class="profile-avatar">' + esc((profile.name || '我').slice(0, 1)) + '</div>' +
         '<div style="flex:1;min-width:0">' +
           '<div class="profile-name">' + esc(profile.name || '我') + '</div>' +
-          '<div class="profile-role">共建者 · 成员资格（规划中）</div>' +
+          '<div class="profile-role">使用者即所有者 · 成员资格（规划中）</div>' +
         '</div>' +
         '<button class="btn btn-soft btn-sm" data-action="edit-name">改昵称</button>' +
       '</section>' +
@@ -246,6 +246,10 @@
         '<div><b>' + countBy('publish') + '</b><span>发布体验</span></div>' +
         '<div><b>' + countBy('useful') + '</b><span>有用验证</span></div>' +
       '</div>' +
+      '<section class="card" style="margin-top:12px">' +
+        '<b style="display:block;font-size:13px;margin-bottom:4px">使用者即所有者（规划中）</b>' +
+        '<p class="muted" style="margin:0">平台由使用它的人共同拥有：每位实名使用者与参与共建者各获一份等额成员资格，不可转让、不可交易、不承诺收益；贡献记录决定贡献分账资格（按当期真实收入与贡献计算，可能为零）。</p>' +
+      '</section>' +
       '<div class="section-title"><h2>规则与数据</h2></div>' +
       '<section class="card menu-list">' +
         '<button class="menu-item" data-action="open-rules"><span>贡献规则与边界</span><span class="arrow">›</span></button>' +
@@ -346,7 +350,8 @@
         '<li>不设资金池：本原型不涉及任何支付、下单、配送与资金归集；</li>' +
         '<li>不做多级分销：没有邀请层级奖励，转发只是分享；</li>' +
         '<li>不承诺收益：所有数字为预演（税前），不构成任何回报承诺；</li>' +
-        '<li>不刷好评：体验必须真实，商家不能删差评、不能刷好评。</li>' +
+        '<li>不刷好评：体验必须真实，商家不能删差评、不能刷好评；</li>' +
+        '<li>不卖身份：成员资格不出售、不可交易，不按出资比例分配。</li>' +
       '</ul>' +
       '<p class="muted" style="margin:10px 4px 0">贡献分只用于记录参与，未来是否形成贡献分账、以什么规则形成，以正式章程与持牌顾问意见为准；资格不等于结果，可能为零。</p>' +
       kit.complianceFooter(cfg.compliance)

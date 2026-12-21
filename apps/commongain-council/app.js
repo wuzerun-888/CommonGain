@@ -407,6 +407,10 @@
         '<div class="score-row"><div><b>' + state.score + '</b><span>贡献分（预演，非金额）</span></div>' +
         '<div class="muted small">发起提案 +3 · 参与表决 +1 · 发表讨论 +1</div></div>' +
       '</section>' +
+      '<section class="card block">' +
+        '<h2 class="block-title">使用者即所有者（规划中）</h2>' +
+        '<p class="muted small">平台由使用它的人共同拥有：每位实名使用者与参与共建者各获一份等额成员资格，不可转让、不可交易、不承诺收益；一人一票参与治理，贡献记录决定贡献分账资格（可能为零）。</p>' +
+      '</section>' +
       '<section class="card block"><h2 class="block-title">我参与过的表决</h2>' + myVotesHtml + '</section>' +
       '<section class="card block"><h2 class="block-title">我发起的提案</h2>' + mineHtml + '</section>' +
       '<section class="card block"><h2 class="block-title">贡献记录</h2>' + contribHtml + '</section>' +
@@ -433,6 +437,13 @@
           '<li>公约修订、维护者任期或申诉规则：有效票 2/3 赞成，且赞成不少于 7 票；</li>' +
           '<li>不足门槛时只记录意见，不宣称通过；弃权不计入赞成或反对；</li>' +
           '<li>正式身份系统建立前，线上投票均为社区试运行记录，不作为法定表决依据。</li>' +
+        '</ul></section>' +
+      '<section class="card block"><h2 class="block-title">平台归谁：使用者即所有者</h2>' +
+        '<ul class="rule-bullets">' +
+          '<li>平台由使用它的人共同拥有，不是由少数出资者拥有；</li>' +
+          '<li>每位实名使用者与参与共建者各获一份等额成员资格（规划中），一人一票，不按出资或贡献加权票数；</li>' +
+          '<li>成员资格不可转让、不可交易、不承诺收益，不构成证券或出资凭证；</li>' +
+          '<li>贡献记录决定贡献分账资格：来自当期真实收入、按贡献计算，可能为零。</li>' +
         '</ul></section>' +
       '<section class="card block"><h2 class="block-title">讨论秩序</h2>' +
         '<p class="muted">讨论问题和方案，不攻击个人、企业或群体；禁止刷票、刷贡献、冒名与泄露隐私；处置按提醒 → 限制 → 暂停 → 移除，可申诉。</p></section>' +
