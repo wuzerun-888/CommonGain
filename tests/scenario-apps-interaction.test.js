@@ -1,5 +1,5 @@
 /* 场景 App 交互测试：用最小 DOM 桩跑真实渲染与点击流程。
- * 覆盖三个场景 App：共盈生活 / 共盈议事 / 透明账本。
+ * 覆盖四个场景 App：共盈生活 / 共盈议事 / 透明账本 / 共盈沟通。
  * 无框架、无 npm，直接 `node tests/scenario-apps-interaction.test.js`。
  */
 'use strict';
@@ -233,11 +233,92 @@ function testLedger() {
   check('手改毛收入生效', s.html().includes('12345'));
 }
 
+/* ---------------- 共盈沟通 ---------------- */
+
+function testChat() {
+  console.log('\n共盈沟通');
+  const s = createStub();
+  s.load([
+    'apps/commongain-chat/app.config.js',
+    'apps/commongain-chat/app-kit.js',
+    'apps/commongain-chat/seed.js',
+    'apps/commongain-chat/app.js'
+  ]);
+
+  const home = s.html();
+  check('消息列表渲染', home.includes('阿禾') && home.includes('共盈生活·共建群') && home.includes('群聊 · 6 人'));
+  check('消息列表无 undefined/NaN', !home.includes('undefined') && !home.includes('NaN'));
+  check('未读数与合规脚注', home.includes('当前有 5 条未读') && home.includes('预演（税前）') && home.includes('不会真正发送'));
+  check('底部导航含消息/通讯录/广场/我', home.includes('消息') && home.includes('通讯录') && home.includes('广场') && home.includes('bottom-nav'));
+  check('状态持久化', Object.keys(s.store).includes('cg_chat_state'));
+
+  s.click({ 'data-action': 'open-chat', 'data-id': 'c1' });
+  check('打开单聊并清未读', s.html().includes('周末有空一起去看看吗') && s.html().includes('msg-me') && !s.html().includes('当前有 5 条未读'));
+
+  s.ctx.document.getElementById = ((orig) => (id) => {
+    if (id === 'app') return s.appEl;
+    if (id === 'toast') return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+    if (id === 'msg-input') return { value: '周末我来拍照片' };
+    return orig(id);
+  })(s.ctx.document.getElementById);
+  s.click({ 'data-action': 'send', 'data-id': 'c1' });
+  check('发送消息写入本机并记贡献', s.html().includes('周末我来拍照片') && s.store.cg_chat_state.includes('周末我来拍照片'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'chats' });
+  s.click({ 'data-action': 'open-chat', 'data-id': 'c3' });
+  check('群聊展示公告与成员数', s.html().includes('群公告') && s.html().includes('本周主题') && s.html().includes('群聊 · 6 人') && s.html().includes('sender'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'contacts' });
+  const contacts = s.html();
+  check('通讯录含好友申请与推荐', contacts.includes('新的朋友') && contacts.includes('小雨') && contacts.includes('推荐共建者') && contacts.includes('我的好友（6）'));
+
+  s.click({ 'data-action': 'accept', 'data-id': 'xiaoyu' });
+  check('接受好友申请生效', s.html().includes('我的好友（7）') && s.html().includes('小雨'));
+
+  s.click({ 'data-action': 'add-friend', 'data-id': 'afu' });
+  check('添加推荐共建者为好友', s.html().includes('我的好友（8）') && s.html().includes('阿福'));
+
+  s.click({ 'data-action': 'open-profile', 'data-id': 'ahe' });
+  check('好友主页渲染', s.html().includes('共盈生活共建者') && s.html().includes('发消息') && s.html().includes('共同群聊') && s.html().includes('阿珍菜摊'));
+
+  s.click({ 'data-action': 'start-chat', 'data-id': 'afu' });
+  check('从主页发起新会话', !s.html().includes('共同群聊') && s.html().includes('说点什么') && s.html().includes('还没有消息，说第一句吧'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'discover' });
+  const discover = s.html();
+  check('广场动态渲染', discover.includes('阿珍菜摊把每样菜的产地和价格写在黑板上') && discover.includes('♡ 赞') && discover.includes('没有算法推荐'));
+
+  s.click({ 'data-action': 'like', 'data-id': 'm1' });
+  check('点赞生效并持久化', s.html().includes('♥ 已赞 3') && s.store.cg_chat_state.includes('共建者-0421'));
+
+  s.ctx.document.getElementById = ((orig) => (id) => {
+    if (id === 'app') return s.appEl;
+    if (id === 'toast') return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+    if (id === 'cmt-m1') return { value: '黑板价目表值得推广' };
+    if (id === 'moment-input') return { value: '今天去阿珍菜摊核对了一下价目表，和黑板上写的一致。' };
+    return orig(id);
+  })(s.ctx.document.getElementById);
+  s.click({ 'data-action': 'comment-moment', 'data-id': 'm1' });
+  check('评论动态生效', s.html().includes('黑板价目表值得推广') && s.html().includes('2 条评论'));
+  s.click({ 'data-action': 'post-moment' });
+  check('发布动态生效', s.html().includes('今天去阿珍菜摊核对了一下价目表') && s.html().includes('共建者-0421'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'me' });
+  const me = s.html();
+  check('我的页含使用者即所有者', me.includes('使用者即所有者') && me.includes('等额成员资格') && me.includes('贡献分账资格'));
+  check('我的页含贡献记录与我的动态', me.includes('贡献记录') && me.includes('我的动态') && me.includes('今天去阿珍菜摊核对了一下价目表'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'rules' });
+  const rules = s.html();
+  check('规则页含明确不做与平台归谁', rules.includes('不搞多级分销') && rules.includes('不替代任何现有通讯工具') && rules.includes('平台归谁：使用者即所有者'));
+}
+
 /* ---------------- 运行 ---------------- */
 
 testLife();
 testCouncil();
 testLedger();
+testChat();
 
 console.log('\n' + (failed === 0 ? 'PASS' : 'FAIL') + ' — ' + passed + '/' + (passed + failed) + ' 项通过');
 if (failed > 0) process.exit(1);

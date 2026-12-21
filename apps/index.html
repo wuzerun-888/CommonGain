@@ -19,7 +19,7 @@
   .eyebrow{margin:0 0 10px;color:var(--green);font-size:11.5px;font-weight:800;letter-spacing:.14em}
   h1{margin:0;font-size:clamp(30px,5.4vw,44px);line-height:1.2;letter-spacing:-.03em;font-weight:800}
   .hero p{margin:16px 0 0;color:var(--ink2);font-size:15px}
-  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:26px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:26px}
   .card{display:flex;flex-direction:column;min-height:212px;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--card);text-decoration:none;transition:transform .16s,border-color .16s,box-shadow .16s}
   .card:hover{transform:translateY(-2px);border-color:#bcdccd;box-shadow:0 12px 26px rgba(28,36,32,.08)}
   .tag{width:max-content;margin-bottom:14px;padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--green-dark);font-size:11px;font-weight:700}
@@ -30,6 +30,7 @@
   .principle strong{color:var(--green-dark)}
   .notes{margin:0;padding:0 0 0 18px;color:var(--ink2);font-size:12.5px;line-height:1.95}
   footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:var(--ink3);font-size:11px;line-height:1.8}
+  @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
   @media(max-width:760px){.wrap{width:min(100% - 28px,560px);padding-top:26px}header{margin-bottom:34px}.header-note{display:none}.grid{grid-template-columns:1fr}.card{min-height:auto}}
 </style>
 </head>
@@ -43,10 +44,10 @@
   <section class="hero">
     <p class="eyebrow">COMMONGAIN · OPEN PROTOTYPES</p>
     <h1>从一件小事开始，<br>把贡献和规则摊开来讲。</h1>
-    <p>下面三个场景原型都是纯前端页面：不需要安装、不需要登录、不连后端，数据只保存在你自己的浏览器里。打开任意一个即可体验，看完欢迎去仓库 Issue 里挑错。</p>
+    <p>下面四个场景原型都是纯前端页面：不需要安装、不需要登录、不连后端，数据只保存在你自己的浏览器里。打开任意一个即可体验，看完欢迎去仓库 Issue 里挑错。</p>
   </section>
 
-  <section class="grid" aria-label="三个场景原型">
+  <section class="grid" aria-label="四个场景原型">
     <a class="card" href="commongain-life/index.html">
       <span class="tag">购物 · 民生</span>
       <h2>共盈生活</h2>
@@ -65,6 +66,12 @@
       <p>每一笔分账，都能自己算一遍：毛收入拆分、保底 30% + 贡献 70% + 3% 封顶、税前/代扣/税后。</p>
       <span class="action">打开透明账本 →</span>
     </a>
+    <a class="card" href="commongain-chat/index.html">
+      <span class="tag">沟通 · 社交</span>
+      <h2>共盈沟通</h2>
+      <p>和共建者聊在一起：单聊、群聊、通讯录、广场动态。无广告、无算法推荐、不拉人头；消息仅存本机。</p>
+      <span class="action">打开共盈沟通 →</span>
+    </a>
   </section>
 
   <section class="principle">
@@ -72,7 +79,7 @@
   </section>
 
   <ul class="notes">
-    <li>三个原型互相独立，各自的数据分开保存；在「我的」里可以一键重置演示数据。</li>
+    <li>四个原型互相独立，各自的数据分开保存；在「我的」里可以一键重置演示数据。</li>
     <li>想看规则与边界：进入任意原型里的「规则」页；想参与讨论或挑错：去仓库的 Issue 区。</li>
     <li>工程约定与目录结构见仓库 <code>docs/architecture/应用架构.md</code>，贡献方式见 <code>CONTRIBUTING.md</code>。</li>
   </ul>

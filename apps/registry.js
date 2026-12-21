@@ -37,6 +37,15 @@
         entry: 'apps/commongain-ledger/index.html',
         config: 'apps/commongain-ledger/app.config.js',
         description: '分配规则与分账预演：毛收入拆分、保底/贡献/3% 封顶、税前代扣税后三值、两套报送口径。'
+      },
+      {
+        id: 'commongain-chat',
+        name: '共盈沟通',
+        type: 'scenario',
+        stage: 'prototype',
+        entry: 'apps/commongain-chat/index.html',
+        config: 'apps/commongain-chat/app.config.js',
+        description: '沟通与轻社交：单聊、群聊、通讯录（好友双向确认）、广场动态，无广告、无算法推荐、不拉人头。'
       }
     ]
   };
