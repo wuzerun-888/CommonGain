@@ -1,0 +1,24 @@
+{
+  "name": "commongain",
+  "version": "0.1.0",
+  "description": "CommonGain（共盈计划）：用户所有的平台实验——开源分配机制工程原型（保底 30% + 贡献 70% + 单人 3% 封顶 + 永续共创基金）",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node tests/scenario-apps.test.js",
+    "test:scenario": "node tests/scenario-apps.test.js"
+  },
+  "keywords": [
+    "cooperative",
+    "user-owned",
+    "profit-sharing",
+    "governance"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wuzerun-888/CommonGain.git"
+  }
+}

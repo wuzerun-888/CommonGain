@@ -1,0 +1,30 @@
+# ---- 本地环境 ----
+.DS_Store
+*.log
+Thumbs.db
+
+# ---- 依赖 ----
+node_modules/
+
+# ---- 构建产物 ----
+dist/
+build/
+*.tsbuildinfo
+
+# ---- 环境变量与密钥（严禁提交） ----
+.env
+.env.*
+*.pem
+*.key
+secrets/
+
+# ---- IDE ----
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# ---- 本地缓存 ----
+.cache/
+coverage/
+.workbuddy/
