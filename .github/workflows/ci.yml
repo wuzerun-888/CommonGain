@@ -21,3 +21,5 @@ jobs:
         run: node tests/scenario-apps-interaction.test.js
       - name: 统一 APP 静态与交互测试
         run: node tests/unified-app.test.js
+      - name: im-gateway 骨架自测
+        run: node tests/im-gateway.test.js

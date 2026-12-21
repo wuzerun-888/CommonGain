@@ -37,8 +37,14 @@
     opinion: { label: '仅意见征集', cls: 'opinion' }
   };
 
-  var ui = { page: 'home', id: null, chatTab: 'chats', lifeFilter: '全部', lifeSort: 'latest', councilFilter: 'all' };
+  var RECALL_MS = 120000;
+  var IMG_MAX = 300 * 1024;
+  var ALIAS = { azhen: '阿珍', afu: '阿福', xiaoyu: '小雨' };
+  var IDENTITY_IDS = ['me', 'ahe', 'linjian', 'shitou'];
+  var ui = { page: 'home', id: null, chatTab: 'chats', lifeFilter: '全部', lifeSort: 'latest', councilFilter: 'all', replyTo: null, panel: null };
   var state = null;
+  var actor = null;
+  var syncChannel = null;
 
   function esc(s) { return kit.esc(s); }
   function val(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
@@ -57,10 +63,19 @@
     var chats = CHAT_SEED.chats.map(function (c) {
       return {
         id: c.id, type: c.type, peer: c.peer || null, name: c.name || null,
-        members: (c.members || []).slice(), notice: c.notice || '', unread: c.unread || 0,
+        members: (c.members || []).slice(), notice: c.notice || '',
         updatedAt: now - c.minutesAgo * MIN,
         messages: c.messages.map(function (m, i) {
-          return { id: c.id + '-m' + i, from: m.from, text: m.text, at: now - m.minutesAgo * MIN };
+          var total = c.messages.length;
+          var readCount = total - (c.unread || 0);
+          var readBy = [m.from];
+          if (m.from === 'me') readBy.push('me');
+          if (i < readCount) {
+            if (m.from !== 'me') readBy.push('me');
+            else if (c.type === 'direct' && c.peer) readBy.push(c.peer);
+            else readBy = readBy.concat(c.members || []);
+          }
+          return { id: c.id + '-m' + i, from: m.from, text: m.text, at: now - m.minutesAgo * MIN, readBy: readBy, type: 'text' };
         })
       };
     });
@@ -116,7 +131,34 @@
     return init;
   }
 
-  function save() { store.write('state', state); }
+  function save() {
+    store.write('state', state);
+    try { if (syncChannel) syncChannel.postMessage({ t: 'state', at: Date.now() }); } catch (e) { /* 忽略 */ }
+  }
+
+  function onRemoteChange() {
+    if (!state) return;
+    var saved = store.read('state', null);
+    if (!saved || !saved.chat) return;
+    state = saved;
+    var ae = typeof document !== 'undefined' ? document.activeElement : null;
+    if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || '')) return;
+    render();
+  }
+
+  function initSync() {
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        syncChannel = new BroadcastChannel('cg_chat_sync_' + cfg.storagePrefix);
+        syncChannel.onmessage = function () { onRemoteChange(); };
+      } catch (e) { syncChannel = null; }
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', function (e) {
+        if (!e || !e.key || e.key === store.keyOf('state')) onRemoteChange();
+      });
+    }
+  }
 
   function addContrib(text, delta, mod) {
     state.score += delta;
@@ -153,19 +195,100 @@
     for (var i = 0; i < state.chat.moments.length; i++) if (state.chat.moments[i].id === id) return state.chat.moments[i];
     return null;
   }
+  function readActor() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        var v = sessionStorage.getItem(cfg.storagePrefix + 'actor');
+        if (v) return v;
+      }
+    } catch (e) { /* 忽略 */ }
+    return 'me';
+  }
+  function currentActor() {
+    if (actor == null) actor = readActor();
+    return actor;
+  }
+  function setActor(id) {
+    actor = id;
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(cfg.storagePrefix + 'actor', id);
+    } catch (e) { /* 忽略 */ }
+  }
+  function nameOf(id) {
+    if (id === 'me') return state.nickname;
+    var c = findContact(id);
+    if (c) return c.name;
+    var i;
+    for (i = 0; i < state.chat.suggested.length; i++) if (state.chat.suggested[i].id === id) return state.chat.suggested[i].name;
+    for (i = 0; i < state.chat.pending.length; i++) if (state.chat.pending[i].id === id) return state.chat.pending[i].name;
+    return ALIAS[id] || id;
+  }
+  function identities() {
+    return IDENTITY_IDS.map(function (id) {
+      if (id === 'me') return { id: 'me', name: state.nickname, note: '主身份 · 本机使用者' };
+      var c = findContact(id);
+      return { id: id, name: c ? c.name : (ALIAS[id] || id), note: c ? (c.note + ' · ' + c.tag) : '演示身份（虚构）' };
+    });
+  }
   function chatTitle(c) {
     if (c.type === 'group') return c.name;
-    var p = findContact(c.peer);
-    return p ? p.name : '未知联系人';
+    return nameOf(c.peer);
+  }
+  function inChat(c, id) {
+    if (id === 'me') return true;
+    if (c.type === 'direct') return c.peer === id;
+    return c.members.indexOf(id) >= 0;
+  }
+  function visibleChats() {
+    var a = currentActor();
+    return state.chat.chats.filter(function (c) { return inChat(c, a); });
+  }
+  function unreadFor(c, a) {
+    var n = 0;
+    c.messages.forEach(function (m) {
+      if (m.from !== a && (!m.readBy || m.readBy.indexOf(a) < 0)) n += 1;
+    });
+    return n;
   }
   function unreadTotal() {
-    return state.chat.chats.reduce(function (s, c) { return s + (c.unread || 0); }, 0);
+    var a = currentActor();
+    return visibleChats().reduce(function (s, c) { return s + unreadFor(c, a); }, 0);
+  }
+  function snippet(m) {
+    if (!m) return '';
+    if (m.recalled) return '已撤回';
+    if (m.type === 'image') return '[图片]';
+    if (m.type === 'chain') return '[接龙] ' + m.title;
+    if (m.type === 'poll') return '[投票] ' + m.question;
+    return String(m.text || '').slice(0, 40);
   }
   function previewOf(c) {
     var m = c.messages.length ? c.messages[c.messages.length - 1] : null;
     if (!m) return '还没有消息';
-    var who = m.from === 'me' ? '我：' : (c.type === 'group' ? ((findContact(m.from) || {}).name || m.from) + '：' : '');
-    return who + m.text;
+    var a = currentActor();
+    var who = m.from === a ? '我：' : (c.type === 'group' ? nameOf(m.from) + '：' : '');
+    if (m.recalled) return who + '撤回了一条消息';
+    return who + snippet(m);
+  }
+  function findMsgById(id) {
+    for (var i = 0; i < state.chat.chats.length; i++) {
+      var list = state.chat.chats[i].messages;
+      for (var j = 0; j < list.length; j++) if (list[j].id === id) return { chat: state.chat.chats[i], msg: list[j] };
+    }
+    return null;
+  }
+  function findMsgIn(c, id) {
+    for (var i = 0; i < c.messages.length; i++) if (c.messages[i].id === id) return c.messages[i];
+    return null;
+  }
+  function markRead(c) {
+    var a = currentActor();
+    c.messages.forEach(function (m) {
+      if (!m.readBy) m.readBy = [];
+      if (m.readBy.indexOf(m.from) < 0) m.readBy.push(m.from);
+      if (m.from !== a && m.readBy.indexOf(a) < 0) m.readBy.push(a);
+      if (m.from === a && m.readBy.indexOf(a) < 0) m.readBy.push(a);
+    });
   }
 
   /* ---------- 议事模块数据 ---------- */
@@ -273,7 +396,8 @@
   function topbar() {
     return '<header class="topbar">' +
       '<div class="brand"><span class="brand-mark">共</span>' + esc(cfg.name) + '</div>' +
-      '<span class="proto-badge">原型 · 公开演示版</span>' +
+      '<div class="top-meta"><span class="actor-badge" data-action="nav" data-page="me">当前身份：' + esc(nameOf(currentActor())) + '</span>' +
+      '<span class="proto-badge">原型 · 公开演示版</span></div>' +
       '</header>';
   }
 
@@ -432,16 +556,18 @@
   }
 
   function chatList() {
-    var list = state.chat.chats.slice().sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+    var a = currentActor();
+    var list = visibleChats().slice().sort(function (x, y) { return y.updatedAt - x.updatedAt; });
     var rows = list.map(function (c) {
       var title = chatTitle(c);
       var last = c.messages.length ? c.messages[c.messages.length - 1] : null;
+      var unread = unreadFor(c, a);
       return '<article class="chat-row" data-action="open-chat" data-id="' + c.id + '">' + avatar(title) +
         '<div class="chat-main"><div class="chat-line"><b>' + esc(title) + '</b>' +
           (c.type === 'group' ? '<span class="mini-tag">群聊 · ' + (c.members.length + 1) + ' 人</span>' : '') +
           '<time>' + esc(kit.fmtDate(last ? last.at : c.updatedAt)) + '</time></div>' +
           '<div class="chat-line"><p class="chat-preview">' + esc(previewOf(c)) + '</p>' +
-          (c.unread > 0 ? '<span class="unread">' + c.unread + '</span>' : '') + '</div></div></article>';
+          (unread > 0 ? '<span class="unread">' + unread + '</span>' : '') + '</div></div></article>';
     }).join('');
     return '<div class="list">' + (rows || '<p class="empty">还没有会话。</p>') + '</div>';
   }
@@ -489,28 +615,143 @@
       '<div class="moments">' + (cards || '<p class="empty">广场还没有动态。</p>') + '</div>';
   }
 
+  function escapeReg(x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function highlightMentions(text) {
+    var html = esc(text);
+    var meName = nameOf(currentActor());
+    if (!meName) return html;
+    var re = new RegExp('@' + escapeReg(esc(meName)), 'g');
+    return html.replace(re, '<span class="mention">@' + esc(meName) + '</span>');
+  }
+  function readReceipt(c, m, mine) {
+    if (!mine) return '';
+    if (c.type === 'direct') {
+      var peerRead = (m.readBy || []).indexOf(c.peer) >= 0;
+      return '<span class="receipt' + (peerRead ? ' read' : '') + '">' + (peerRead ? '已读' : '未读') + '</span>';
+    }
+    var n = (m.readBy || []).filter(function (x) { return x !== m.from; }).length;
+    return '<span class="receipt' + (n > 0 ? ' read' : '') + '">' + (n > 0 ? '已读 ' + n + ' 人' : '未读') + '</span>';
+  }
+  function renderChain(m) {
+    var a = currentActor();
+    var joined = (m.items || []).some(function (it) { return it.actor === a; });
+    var items = (m.items || []).map(function (it, i) {
+      return '<li><b>' + (i + 1) + '. ' + esc(it.name) + '</b>' + (it.note ? ' · ' + esc(it.note) : '') + '</li>';
+    }).join('');
+    return '<div class="bubble bubble-tool">' +
+      '<div class="tool-kicker">群接龙</div><b class="tool-title">' + esc(m.title) + '</b>' +
+      '<ol class="chain-list">' + items + '</ol>' +
+      '<button class="btn btn-sm ' + (joined ? 'btn-ghost' : 'btn-primary') + '" data-action="join-chain" data-id="' + esc(m.id) + '"' + (joined ? ' disabled' : '') + '>' +
+        (joined ? '已接龙' : '我要接龙') + '</button></div>';
+  }
+  function renderPoll(m) {
+    var a = currentActor();
+    var total = (m.options || []).reduce(function (s, o) { return s + o.votes.length; }, 0);
+    var opts = (m.options || []).map(function (o) {
+      var n = o.votes.length;
+      var pct = total > 0 ? Math.round(n / total * 100) : 0;
+      var mine = o.votes.indexOf(a) >= 0;
+      return '<button class="poll-opt' + (mine ? ' mine' : '') + '" data-action="vote-poll" data-id="' + esc(m.id) + '" data-opt="' + esc(o.id) + '">' +
+        '<span class="poll-label">' + esc(o.text) + (mine ? ' ✓' : '') + '</span>' +
+        '<span class="poll-bar"><i style="width:' + pct + '%"></i></span>' +
+        '<span class="poll-num">' + n + ' 票</span></button>';
+    }).join('');
+    return '<div class="bubble bubble-tool"><div class="tool-kicker">群投票</div>' +
+      '<b class="tool-title">' + esc(m.question) + '</b><div class="poll-list">' + opts + '</div>' +
+      '<span class="poll-foot">一人一票，可改票 · 共 ' + total + ' 票</span></div>';
+  }
+  function renderMessage(c, m) {
+    var a = currentActor();
+    var mine = m.from === a;
+    var who = nameOf(m.from);
+    var sender = (!mine && c.type === 'group') ? '<span class="sender">' + esc(who) + '</span>' : '';
+    var body = '';
+    if (m.recalled) {
+      body = '<div class="bubble recalled">已撤回一条消息</div>';
+    } else if (m.type === 'chain') {
+      body = renderChain(m);
+    } else if (m.type === 'poll') {
+      body = renderPoll(m);
+    } else {
+      body = '<div class="bubble">';
+      if (m.reply) body += '<div class="quote"><b>' + esc(nameOf(m.reply.from)) + '：</b>' + esc((m.reply.text || '').slice(0, 40)) + '</div>';
+      if (m.type === 'image' && m.image) body += '<img class="msg-img" src="' + esc(m.image) + '" alt="图片消息">';
+      else body += '<span class="bubble-text">' + highlightMentions(m.text) + '</span>';
+      body += '</div>';
+    }
+    var canRecall = mine && !m.recalled && (Date.now() - m.at <= RECALL_MS);
+    var actions = '';
+    if (!m.recalled) {
+      actions = '<span class="msg-actions"><button class="msg-op" data-action="reply" data-id="' + esc(m.id) + '">引用</button>' +
+        (canRecall ? '<button class="msg-op" data-action="recall" data-id="' + esc(m.id) + '">撤回</button>' : '') + '</span>';
+    }
+    return '<div class="msg ' + (mine ? 'msg-me' : 'msg-other') + '">' + avatar(who, 'sm') +
+      '<div class="msg-body">' + sender + body +
+      '<div class="msg-meta"><time class="msg-time">' + esc(kit.fmtDate(m.at)) + '</time>' + readReceipt(c, m, mine) + actions + '</div></div></div>';
+  }
+  function renderPanel(c) {
+    if (!c || !ui.panel) return '';
+    if (ui.panel === 'notice') {
+      return '<section class="card block panel-form"><h2 class="block-title">编辑群公告</h2>' +
+        '<textarea id="notice-input" rows="3" maxlength="200" placeholder="群公告：说清主题与边界，不刷屏、不发广告">' + esc(c.notice || '') + '</textarea>' +
+        '<div class="panel-actions"><button class="btn btn-primary btn-sm" data-action="submit-notice" data-id="' + c.id + '">保存公告</button>' +
+        '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="">取消</button></div></section>';
+    }
+    if (ui.panel === 'chain') {
+      return '<section class="card block panel-form"><h2 class="block-title">发起群接龙</h2>' +
+        '<input id="chain-title" maxlength="40" placeholder="接龙主题，例如：周末一起去核对价目表" autocomplete="off">' +
+        '<input id="chain-first" maxlength="40" placeholder="你的备注（可选），例如：我带相机" autocomplete="off">' +
+        '<div class="panel-actions"><button class="btn btn-primary btn-sm" data-action="submit-chain" data-id="' + c.id + '">发起接龙</button>' +
+        '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="">取消</button></div></section>';
+    }
+    if (ui.panel === 'poll') {
+      return '<section class="card block panel-form"><h2 class="block-title">发起群投票</h2>' +
+        '<input id="poll-question" maxlength="60" placeholder="投票问题，例如：周末几点集合？" autocomplete="off">' +
+        '<input id="poll-options" maxlength="120" placeholder="选项用 / 分隔，例如：上午 9 点 / 下午 3 点（2-6 项）" autocomplete="off">' +
+        '<div class="panel-actions"><button class="btn btn-primary btn-sm" data-action="submit-poll" data-id="' + c.id + '">发起投票</button>' +
+        '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="">取消</button></div></section>';
+    }
+    return '';
+  }
   function renderChatroom() {
     var c = findChat(ui.id);
     if (!c) return '<main class="page"><p class="empty">会话不存在。</p></main>';
     var title = chatTitle(c);
-    var msgs = c.messages.map(function (m) {
-      var mine = m.from === 'me';
-      var who = mine ? state.nickname : ((findContact(m.from) || {}).name || m.from);
-      var sender = (!mine && c.type === 'group') ? '<span class="sender">' + esc(who) + '</span>' : '';
-      return '<div class="msg ' + (mine ? 'msg-me' : 'msg-other') + '">' + avatar(who, 'sm') +
-        '<div class="msg-body">' + sender + '<div class="bubble">' + esc(m.text) + '</div>' +
-        '<time class="msg-time">' + esc(kit.fmtDate(m.at)) + '</time></div></div>';
-    }).join('');
+    var msgs = c.messages.map(function (m) { return renderMessage(c, m); }).join('');
     var notice = c.type === 'group' && c.notice ? '<div class="group-notice"><b>群公告</b><p>' + esc(c.notice) + '</p></div>' : '';
+    var replyBar = '';
+    if (ui.replyTo) {
+      var tm = findMsgIn(c, ui.replyTo);
+      if (tm) replyBar = '<div class="reply-bar"><span>引用 ' + esc(nameOf(tm.from)) + '：' + esc(snippet(tm)) + '</span>' +
+        '<button class="msg-op" data-action="cancel-reply">取消</button></div>';
+    }
+    var mentionBar = '';
+    if (c.type === 'group') {
+      var ids = c.members.concat(['me']).filter(function (id) { return id !== currentActor(); });
+      mentionBar = '<div class="mention-row"><span class="muted small">@</span>' + ids.map(function (id) {
+        return '<button class="chip chip-sm" data-action="mention" data-id="' + esc(id) + '">' + esc(nameOf(id)) + '</button>';
+      }).join('') + '</div>';
+    }
+    var tools = '<div class="compose-tools">' +
+      (c.type === 'group'
+        ? '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="' + (ui.panel === 'chain' ? '' : 'chain') + '">接龙</button>' +
+          '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="' + (ui.panel === 'poll' ? '' : 'poll') + '">投票</button>' +
+          '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="' + (ui.panel === 'notice' ? '' : 'notice') + '">群公告</button>'
+        : '') +
+      '<button class="btn btn-ghost btn-sm" data-action="pick-image">图片</button>' +
+      '<input type="file" id="img-file" accept="image/*" class="hidden-file"></div>';
     return '<main class="page chat-page">' +
       '<div class="chat-head"><button class="back-btn" data-action="chat-tab" data-tab="chats">← 消息</button>' +
         '<div class="chat-title"><b>' + esc(title) + '</b><span class="muted small">' +
         (c.type === 'group' ? '群聊 · ' + (c.members.length + 1) + ' 人' : esc((findContact(c.peer) || {}).note || '')) + '</span></div>' +
-        (c.type === 'direct' && findContact(c.peer) ? '<button class="btn btn-ghost btn-sm" data-action="open-friend" data-id="' + c.peer + '">主页</button>' : '') +
-      '</div>' + notice +
+        (c.type === 'group'
+          ? '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="' + (ui.panel === 'notice' ? '' : 'notice') + '">公告</button>'
+          : (findContact(c.peer) ? '<button class="btn btn-ghost btn-sm" data-action="open-friend" data-id="' + c.peer + '">主页</button>' : '')) +
+      '</div>' + notice + renderPanel(c) +
       '<div class="msgs">' + (msgs || '<p class="empty">还没有消息，说第一句吧。</p>') + '</div>' +
-      '<div class="composer"><input id="msg-input" maxlength="200" placeholder="说点什么（仅本机演示）" autocomplete="off">' +
-        '<button class="btn btn-primary btn-sm" data-action="send" data-id="' + c.id + '">发送</button></div>' +
+      '<div class="composer-wrap">' + replyBar + mentionBar + tools +
+      '<div class="composer"><input id="msg-input" maxlength="200" placeholder="以 ' + esc(nameOf(currentActor())) + ' 的身份说点什么（仅本机演示）" autocomplete="off">' +
+        '<button class="btn btn-primary btn-sm" data-action="send" data-id="' + c.id + '">发送</button></div></div>' +
       '</main>';
   }
 
@@ -716,8 +957,10 @@
   /* ---------- 我的 ---------- */
 
   function renderMe() {
-    var myExps = state.life.experiences.filter(function (e) { return e.author === state.nickname; });
-    var myPosts = state.chat.moments.filter(function (m) { return m.author === state.nickname; });
+    var a = currentActor();
+    var myName = nameOf(a);
+    var myExps = state.life.experiences.filter(function (e) { return e.author === myName; });
+    var myPosts = state.chat.moments.filter(function (m) { return m.author === myName; });
     var myVotes = Object.keys(state.council.myVotes).map(function (id) {
       var p = findProposal(id);
       if (!p) return '';
@@ -730,13 +973,23 @@
 
     return '<main class="page">' +
       '<div class="page-head"><h1>我</h1><p>贡献分是参与记录，不是金额、不可交易、不承诺收益。</p></div>' +
-      '<section class="card block profile-card">' + avatar(state.nickname, 'lg') +
-        '<h1>' + esc(state.nickname) + '</h1><p class="muted small">等额成员资格 · 编号 ' + esc(state.memberNo) + ' · 加入于 ' + esc(kit.fmtDate(state.joinedAt)) + '</p>' +
-        '<div class="profile-actions"><button class="btn btn-ghost btn-sm" data-action="edit-nick">修改昵称</button></div>' +
+      '<section class="card block profile-card">' + avatar(myName, 'lg') +
+        '<h1>' + esc(myName) + '</h1><p class="muted small">' + (a === 'me'
+          ? '等额成员资格（规划中） · 编号 ' + esc(state.memberNo) + ' · 加入于 ' + esc(kit.fmtDate(state.joinedAt))
+          : '演示身份（虚构） · 仅用于本机多身份体验，不代表真实账号') + '</p>' +
+        '<div class="profile-actions">' + (a === 'me' ? '<button class="btn btn-ghost btn-sm" data-action="edit-nick">修改昵称</button>' : '') + '</div>' +
         '<div class="stats"><div><b>' + state.score + '</b><span>贡献分（预演）</span></div>' +
           '<div><b>' + myExps.length + '</b><span>我的体验</span></div>' +
           '<div><b>' + myPosts.length + '</b><span>我的动态</span></div></div>' +
       '</section>' +
+      '<section class="card block"><h2 class="block-title">身份切换（本机多身份模拟）</h2>' +
+        '<p class="muted small">同一台设备上模拟多位共建者：切换后，你发的消息以该身份署名，沟通视角也随之切换。再开一个标签页选择另一位身份，两边消息通过 BroadcastChannel / storage 事件实时同步，可用来体验「双人对话」。正式多账号需要服务端账号体系。</p>' +
+        '<div class="identity-list">' + identities().map(function (it) {
+          var cur = it.id === a;
+          return '<button class="identity-row' + (cur ? ' current' : '') + '" data-action="switch-actor" data-id="' + esc(it.id) + '">' +
+            avatar(it.name, 'sm') + '<span class="identity-main"><b>' + esc(it.name) + '</b><span>' + esc(it.note) + '</span></span>' +
+            (cur ? '<em class="current-tag">当前</em>' : '<span class="chevron">›</span>') + '</button>';
+        }).join('') + '</div></section>' +
       '<section class="card block"><h2 class="block-title">使用者即所有者（规划中）</h2>' +
         '<p class="muted small">平台由使用它的人共同拥有：每位实名使用者与参与共建者各获一份等额成员资格，不可转让、不可交易、不承诺收益；一人一票参与治理，贡献记录决定贡献分账资格（可能为零）。</p></section>' +
       '<section class="card block"><h2 class="block-title">我的表决</h2>' + myVotes + '</section>' +
@@ -811,15 +1064,33 @@
     if (action === 'open-chat') {
       var c = findChat(id);
       if (!c) return;
-      c.unread = 0;
+      markRead(c);
       save();
       ui.page = 'chatroom';
       ui.id = id;
+      ui.replyTo = null;
+      ui.panel = null;
       render();
       window.scrollTo && window.scrollTo(0, 0);
       return;
     }
     if (action === 'send') { sendMessage(id); return; }
+    if (action === 'reply') { ui.replyTo = id; render(); return; }
+    if (action === 'cancel-reply') { ui.replyTo = null; render(); return; }
+    if (action === 'recall') { recallMessage(id); return; }
+    if (action === 'mention') { insertMention(id); return; }
+    if (action === 'pick-image') {
+      var imgInp = document.getElementById('img-file');
+      if (imgInp && typeof imgInp.click === 'function') imgInp.click();
+      return;
+    }
+    if (action === 'panel') { ui.panel = el.getAttribute('data-panel') || null; render(); return; }
+    if (action === 'submit-chain') { submitChain(id); return; }
+    if (action === 'join-chain') { joinChain(id); return; }
+    if (action === 'submit-poll') { submitPoll(id); return; }
+    if (action === 'vote-poll') { votePoll(id, el.getAttribute('data-opt')); return; }
+    if (action === 'submit-notice') { submitNotice(id); return; }
+    if (action === 'switch-actor') { switchActor(id); return; }
     if (action === 'open-friend') {
       ui.page = 'friend';
       ui.id = id;
@@ -887,7 +1158,8 @@
       if (window.confirm && !window.confirm('重置后本机所有体验、消息、提案表决、贡献记录将恢复为演示数据，确定吗？')) return;
       state = buildInitial();
       save();
-      ui.page = 'home'; ui.id = null; ui.chatTab = 'chats'; ui.lifeFilter = '全部'; ui.lifeSort = 'latest'; ui.councilFilter = 'all';
+      setActor('me');
+      ui.page = 'home'; ui.id = null; ui.chatTab = 'chats'; ui.lifeFilter = '全部'; ui.lifeSort = 'latest'; ui.councilFilter = 'all'; ui.replyTo = null; ui.panel = null;
       kit.toast('已重置为演示数据');
       render();
     }
@@ -931,14 +1203,168 @@
   function sendMessage(chatId) {
     var c = findChat(chatId);
     if (!c) return;
+    var a = currentActor();
     var text = val('msg-input');
     if (!text) { kit.toast('写点什么再发送'); return; }
-    c.messages.push({ id: c.id + '-u' + Date.now(), from: 'me', text: text.slice(0, 200), at: Date.now() });
-    c.updatedAt = Date.now();
-    c.unread = 0;
+    var now = Date.now();
+    var m = { id: c.id + '-u' + now, from: a, text: text.slice(0, 200), type: 'text', at: now, readBy: [a] };
+    if (ui.replyTo) {
+      var target = findMsgIn(c, ui.replyTo);
+      if (target && !target.recalled) m.reply = { id: target.id, from: target.from, text: snippet(target) };
+      ui.replyTo = null;
+    }
+    c.messages.push(m);
+    c.updatedAt = now;
     addContrib('在「' + chatTitle(c) + '」发言', 1, 'chat');
     save();
     kit.toast('已发送（仅本机演示，贡献 +1 预演）');
+    render();
+  }
+
+  function recallMessage(msgId) {
+    var found = findMsgById(msgId);
+    if (!found) return;
+    var m = found.msg;
+    if (m.from !== currentActor()) { kit.toast('只能撤回自己发的消息'); return; }
+    if (Date.now() - m.at > RECALL_MS) { kit.toast('超过 2 分钟，不能撤回'); return; }
+    m.recalled = true;
+    m.text = '';
+    delete m.image;
+    delete m.reply;
+    found.chat.updatedAt = Date.now();
+    save();
+    kit.toast('已撤回');
+    render();
+  }
+
+  function insertMention(id) {
+    var input = document.getElementById('msg-input');
+    if (!input) return;
+    var name = nameOf(id);
+    input.value = String(input.value || '') + '@' + name + ' ';
+    kit.toast('已插入 @' + name);
+  }
+
+  function handleImageFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) { kit.toast('只能发送图片文件'); return; }
+    if (file.size > IMG_MAX) { kit.toast('图片请小于 300KB（原型仅保存在本机）'); return; }
+    if (typeof FileReader === 'undefined') { kit.toast('当前环境不支持读取图片'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var c = findChat(ui.id);
+      if (!c) return;
+      var a = currentActor();
+      var now = Date.now();
+      c.messages.push({ id: c.id + '-img' + now, from: a, text: '', type: 'image', image: String(reader.result || ''), at: now, readBy: [a] });
+      c.updatedAt = now;
+      addContrib('在「' + chatTitle(c) + '」发送图片', 1, 'chat');
+      save();
+      kit.toast('图片已发送（仅本机演示，贡献 +1 预演）');
+      render();
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function switchActor(id) {
+    if (id !== 'me' && !findContact(id)) return;
+    if (id === currentActor()) { kit.toast('已经是当前身份'); return; }
+    setActor(id);
+    ui.id = null;
+    ui.replyTo = null;
+    ui.panel = null;
+    if (ui.page === 'chatroom') ui.page = 'chat';
+    kit.toast('已切换身份：' + nameOf(id) + '（可再开一个标签页用另一身份实时对话）');
+    render();
+  }
+
+  function submitChain(chatId) {
+    var c = findChat(chatId);
+    if (!c || c.type !== 'group') return;
+    var title = val('chain-title');
+    var note = val('chain-first');
+    if (title.length < 2) { kit.toast('接龙主题至少写 2 个字'); return; }
+    var a = currentActor();
+    var now = Date.now();
+    c.messages.push({
+      id: c.id + '-ch' + now, from: a, text: '', type: 'chain', title: title.slice(0, 40), at: now, readBy: [a],
+      items: [{ actor: a, name: nameOf(a), note: note.slice(0, 40) }]
+    });
+    c.updatedAt = now;
+    ui.panel = null;
+    addContrib('发起群接龙：' + title.slice(0, 12), 1, 'chat');
+    save();
+    kit.toast('接龙已发起（贡献 +1 预演）');
+    render();
+  }
+
+  function joinChain(msgId) {
+    var found = findMsgById(msgId);
+    if (!found || found.msg.type !== 'chain') return;
+    var a = currentActor();
+    var m = found.msg;
+    for (var i = 0; i < m.items.length; i++) if (m.items[i].actor === a) { kit.toast('你已经接龙过了'); return; }
+    m.items.push({ actor: a, name: nameOf(a), note: '' });
+    found.chat.updatedAt = Date.now();
+    addContrib('参与群接龙：' + String(m.title).slice(0, 12), 1, 'chat');
+    save();
+    kit.toast('已接龙（贡献 +1 预演）');
+    render();
+  }
+
+  function submitPoll(chatId) {
+    var c = findChat(chatId);
+    if (!c || c.type !== 'group') return;
+    var q = val('poll-question');
+    var rawEl = document.getElementById('poll-options');
+    var raw = rawEl ? String(rawEl.value || '') : '';
+    if (q.length < 2) { kit.toast('投票问题至少写 2 个字'); return; }
+    var parts = raw.split(/[\/／|｜\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (parts.length < 2 || parts.length > 6) { kit.toast('请写 2-6 个选项，用 / 分隔'); return; }
+    var a = currentActor();
+    var now = Date.now();
+    var options = parts.map(function (t, i) { return { id: 'o' + (i + 1), text: t.slice(0, 20), votes: [] }; });
+    c.messages.push({ id: c.id + '-pl' + now, from: a, text: '', type: 'poll', question: q.slice(0, 60), options: options, at: now, readBy: [a] });
+    c.updatedAt = now;
+    ui.panel = null;
+    addContrib('发起群投票：' + q.slice(0, 12), 1, 'chat');
+    save();
+    kit.toast('投票已发起（贡献 +1 预演）');
+    render();
+  }
+
+  function votePoll(msgId, optId) {
+    var found = findMsgById(msgId);
+    if (!found || found.msg.type !== 'poll') return;
+    var m = found.msg;
+    var a = currentActor();
+    var opt = null;
+    var hadVoted = false;
+    m.options.forEach(function (o) {
+      if (o.id === optId) opt = o;
+      var idx = o.votes.indexOf(a);
+      if (idx >= 0) { hadVoted = true; if (o.id !== optId) o.votes.splice(idx, 1); }
+    });
+    if (!opt) return;
+    if (opt.votes.indexOf(a) >= 0) { kit.toast('你已经投给这个选项了'); return; }
+    opt.votes.push(a);
+    found.chat.updatedAt = Date.now();
+    if (!hadVoted) addContrib('参与群投票：' + String(m.question).slice(0, 12), 1, 'chat');
+    save();
+    kit.toast('已投票：' + opt.text + '（可改票）');
+    render();
+  }
+
+  function submitNotice(chatId) {
+    var c = findChat(chatId);
+    if (!c || c.type !== 'group') return;
+    var text = val('notice-input');
+    if (text.length < 4) { kit.toast('群公告至少写 4 个字'); return; }
+    c.notice = text.slice(0, 200);
+    ui.panel = null;
+    addContrib('更新群公告', 1, 'chat');
+    save();
+    kit.toast('群公告已更新（贡献 +1 预演）');
     render();
   }
 
@@ -949,14 +1375,16 @@
       if (state.chat.chats[i].type === 'direct' && state.chat.chats[i].peer === contactId) { found = state.chat.chats[i]; break; }
     }
     if (!found) {
-      found = { id: 'u-' + contactId + '-' + Date.now(), type: 'direct', peer: contactId, name: null, members: [], notice: '', unread: 0, updatedAt: Date.now(), messages: [] };
+      found = { id: 'u-' + contactId + '-' + Date.now(), type: 'direct', peer: contactId, name: null, members: [], notice: '', updatedAt: Date.now(), messages: [] };
       state.chat.chats.push(found);
       save();
     }
-    found.unread = 0;
+    markRead(found);
     save();
     ui.page = 'chatroom';
     ui.id = found.id;
+    ui.replyTo = null;
+    ui.panel = null;
     render();
   }
 
@@ -1090,11 +1518,19 @@
 
   function init() {
     state = load();
+    initSync();
     var root = document.getElementById('app');
     root.addEventListener('click', function (e) {
       var el = e.target.closest ? e.target.closest('[data-action]') : null;
       if (!el) return;
       handleAction(el.getAttribute('data-action'), el);
+    });
+    root.addEventListener('change', function (e) {
+      var t = e && e.target;
+      if (t && t.id === 'img-file') {
+        var file = t.files && t.files[0];
+        if (file) handleImageFile(file);
+      }
     });
     render();
   }

@@ -69,13 +69,32 @@ function createStub() {
     createElement() { return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' }; },
     body: { appendChild() {} }
   };
-  const ctx = { console, Date, Math, JSON, setTimeout, clearTimeout, localStorage, document, confirm: () => true, scrollTo() {}, prompt: () => '测试者' };
+  const session = {};
+  const sessionStorage = {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(session, k) ? session[k] : null),
+    setItem: (k, v) => { session[k] = String(v); }
+  };
+  const bcInstances = [];
+  class FakeBroadcastChannel {
+    constructor(name) { this.name = name; this.onmessage = null; this.sent = []; bcInstances.push(this); }
+    postMessage(msg) { this.sent.push(msg); }
+  }
+  class FakeFileReader {
+    readAsDataURL() { this.result = 'data:image/png;base64,BBBB'; if (this.onload) this.onload(); }
+  }
+  const winListeners = {};
+  const ctx = {
+    console, Date, Math, JSON, setTimeout, clearTimeout, localStorage, sessionStorage, document,
+    BroadcastChannel: FakeBroadcastChannel, FileReader: FakeFileReader,
+    confirm: () => true, scrollTo() {}, prompt: () => '测试者',
+    addEventListener(type, fn) { winListeners[type] = fn; }
+  };
   ctx.window = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
 
   return {
-    ctx, appEl, store,
+    ctx, appEl, store, bcInstances, winListeners,
     html() { return appEl.innerHTML; },
     load(files) {
       files.forEach((f) => {
@@ -186,6 +205,75 @@ s.click({ 'data-action': 'nav', 'data-page': 'me' });
 check('我的页含使用者即所有者与贡献记录', s.html().includes('使用者即所有者') && s.html().includes('等额成员资格') && s.html().includes('贡献分账资格') && s.html().includes('贡献记录') && s.html().includes('测试提案'));
 s.click({ 'data-action': 'nav', 'data-page': 'rules' });
 check('规则页含平台归谁与红线', s.html().includes('平台归谁：使用者即所有者') && s.html().includes('一个 APP、两大生态') && s.html().includes('不搞多级分销'));
+
+/* 沟通 P0 社交完整版（独立桩） */
+console.log('\n统一 APP 沟通 · P0 社交完整版');
+const s2 = createStub();
+s2.load([
+  'apps/commongain/app.config.js',
+  'apps/commongain/app-kit.js',
+  'apps/commongain/common-gain.js',
+  'apps/commongain/seed.js',
+  'apps/commongain/app.js'
+]);
+check('统一 APP 顶栏显示当前身份', s2.html().includes('当前身份：共建者-0421'));
+check('统一 APP 初始化同步通道', s2.bcInstances.length === 1 && s2.bcInstances[0].name === 'cg_chat_sync_cg_app_');
+s2.click({ 'data-action': 'nav', 'data-page': 'me' });
+check('我的页含身份切换', s2.html().includes('身份切换（本机多身份模拟）') && s2.html().includes('阿禾'));
+s2.click({ 'data-action': 'switch-actor', 'data-id': 'ahe' });
+check('切换为阿禾身份', s2.html().includes('当前身份：阿禾'));
+s2.click({ 'data-action': 'nav', 'data-page': 'chat' });
+check('按身份过滤会话', s2.html().includes('共盈生活·共建群') && !s2.html().includes('议事讨论群'));
+s2.click({ 'data-action': 'open-chat', 'data-id': 'c1' });
+check('阿禾视角会话与输入提示', s2.html().includes('以 阿禾 的身份') && s2.html().includes('msg-me'));
+const i2 = { value: '周六早上九点集合' };
+s2.ctx.document.getElementById = ((orig) => (id) => {
+  if (id === 'app') return s2.appEl;
+  if (id === 'toast') return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+  if (id === 'msg-input') return i2;
+  return orig(id);
+})(s2.ctx.document.getElementById);
+s2.click({ 'data-action': 'send', 'data-id': 'c1' });
+check('阿禾发言署名阿禾', s2.html().includes('周六早上九点集合') && s2.store.cg_app_state.includes('"from":"ahe"'));
+let st2 = JSON.parse(s2.store.cg_app_state);
+let c2 = st2.chat.chats.find((c) => c.id === 'c1');
+let lastId = c2.messages[c2.messages.length - 1].id;
+s2.click({ 'data-action': 'recall', 'data-id': lastId });
+check('统一 APP 撤回消息', s2.html().includes('已撤回一条消息'));
+s2.click({ 'data-action': 'nav', 'data-page': 'me' });
+s2.click({ 'data-action': 'switch-actor', 'data-id': 'me' });
+s2.click({ 'data-action': 'nav', 'data-page': 'chat' });
+s2.click({ 'data-action': 'open-chat', 'data-id': 'c3' });
+i2.value = '';
+s2.click({ 'data-action': 'mention', 'data-id': 'ahe' });
+check('统一 APP @插入', i2.value === '@阿禾 ');
+i2.value = '@共建者-0421 周末见';
+s2.click({ 'data-action': 'send', 'data-id': 'c3' });
+check('统一 APP @高亮', s2.html().includes('class="mention"'));
+s2.click({ 'data-action': 'reply', 'data-id': 'c3-m0' });
+check('统一 APP 引用条', s2.html().includes('reply-bar') && s2.html().includes('引用 小满'));
+s2.withValues({ 'msg-input': '收到，谢谢提醒' }, () => s2.click({ 'data-action': 'send', 'data-id': 'c3' }));
+check('统一 APP 发送引用消息', s2.html().includes('class="quote"') && s2.html().includes('收到，谢谢提醒'));
+s2.appEl.listeners.change({ target: { id: 'img-file', files: [{ name: 'a.png', type: 'image/png', size: 1024 }] } });
+check('统一 APP 图片消息', s2.html().includes('msg-img') && s2.html().includes('data:image/png;base64,BBBB'));
+s2.click({ 'data-action': 'panel', 'data-panel': 'chain' });
+s2.withValues({ 'chain-title': '周末一起核对价目表', 'chain-first': '我带本子' }, () => s2.click({ 'data-action': 'submit-chain', 'data-id': 'c3' }));
+check('统一 APP 群接龙', s2.html().includes('群接龙') && s2.html().includes('1. 共建者-0421') && s2.html().includes('我带本子'));
+s2.click({ 'data-action': 'panel', 'data-panel': 'poll' });
+s2.withValues({ 'poll-question': '周末几点？', 'poll-options': '上午 / 下午' }, () => s2.click({ 'data-action': 'submit-poll', 'data-id': 'c3' }));
+st2 = JSON.parse(s2.store.cg_app_state);
+c2 = st2.chat.chats.find((c) => c.id === 'c3');
+const pid = c2.messages.filter((m) => m.type === 'poll').pop().id;
+s2.click({ 'data-action': 'vote-poll', 'data-id': pid, 'data-opt': 'o1' });
+check('统一 APP 群投票', s2.html().includes('上午 ✓') && s2.html().includes('1 票'));
+s2.click({ 'data-action': 'panel', 'data-panel': 'notice' });
+s2.withValues({ 'notice-input': '新公告：周末核对价目表，不发广告。' }, () => s2.click({ 'data-action': 'submit-notice', 'data-id': 'c3' }));
+check('统一 APP 编辑群公告', s2.html().includes('新公告：周末核对价目表'));
+const remote2 = JSON.parse(s2.store.cg_app_state);
+remote2.chat.chats.find((c) => c.id === 'c3').messages.push({ id: 'c3-r2', from: 'linjian', text: '另一标签页同步来的消息', type: 'text', at: Date.now(), readBy: ['linjian'] });
+s2.store.cg_app_state = JSON.stringify(remote2);
+s2.bcInstances[0].onmessage({ data: { t: 'state' } });
+check('统一 APP 另一标签页实时刷新', s2.html().includes('另一标签页同步来的消息') && s2.bcInstances[0].sent.length > 0);
 
 console.log('\n' + (failed === 0 ? 'PASS' : 'FAIL') + ' — ' + passed + '/' + (passed + failed) + ' 项通过');
 if (failed > 0) process.exit(1);

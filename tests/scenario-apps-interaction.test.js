@@ -56,12 +56,29 @@ function createStub() {
     body: { appendChild() {} }
   };
 
+  const session = {};
+  const sessionStorage = {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(session, k) ? session[k] : null),
+    setItem: (k, v) => { session[k] = String(v); }
+  };
+  const bcInstances = [];
+  class FakeBroadcastChannel {
+    constructor(name) { this.name = name; this.onmessage = null; this.sent = []; bcInstances.push(this); }
+    postMessage(msg) { this.sent.push(msg); }
+  }
+  class FakeFileReader {
+    readAsDataURL() { this.result = 'data:image/png;base64,AAAA'; if (this.onload) this.onload(); }
+  }
+  const winListeners = {};
   const ctx = {
     console, Date, Math, JSON, setTimeout, clearTimeout,
-    localStorage, document,
+    localStorage, sessionStorage, document,
+    BroadcastChannel: FakeBroadcastChannel,
+    FileReader: FakeFileReader,
     confirm: () => true,
     scrollTo() {},
-    prompt: () => '测试者'
+    prompt: () => '测试者',
+    addEventListener(type, fn) { winListeners[type] = fn; }
   };
   ctx.window = ctx;
   ctx.globalThis = ctx;
@@ -72,6 +89,8 @@ function createStub() {
     appEl,
     docListeners,
     store,
+    bcInstances,
+    winListeners,
     load(files) {
       files.forEach((f) => {
         const abs = path.join(ROOT, f);
@@ -83,6 +102,17 @@ function createStub() {
       const el = { getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null) };
       const fn = appEl.listeners.click || docListeners.click;
       fn({ target: { closest: () => el } });
+    },
+    withValues(vals, fn) {
+      const orig = ctx.document.getElementById;
+      const toast = { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+      ctx.document.getElementById = (id) => {
+        if (id === 'app') return appEl;
+        if (id === 'toast') return toast;
+        if (Object.prototype.hasOwnProperty.call(vals, id)) return { value: vals[id] };
+        return orig(id);
+      };
+      try { fn(); } finally { ctx.document.getElementById = orig; }
     }
   };
 }
@@ -313,12 +343,124 @@ function testChat() {
   check('规则页含明确不做与平台归谁', rules.includes('不搞多级分销') && rules.includes('不替代任何现有通讯工具') && rules.includes('平台归谁：使用者即所有者'));
 }
 
+/* ---------------- 共盈沟通 P0 社交完整版 ---------------- */
+
+function testChatP0() {
+  console.log('\n共盈沟通 · P0 社交完整版');
+  const s = createStub();
+  s.load([
+    'apps/commongain-chat/app.config.js',
+    'apps/commongain-chat/app-kit.js',
+    'apps/commongain-chat/seed.js',
+    'apps/commongain-chat/app.js'
+  ]);
+
+  check('顶栏显示当前身份', s.html().includes('当前身份：共建者-0421'));
+  check('已初始化实时同步通道', s.bcInstances.length === 1 && s.bcInstances[0].name === 'cg_chat_sync_cg_chat_' && typeof s.winListeners.storage === 'function');
+
+  s.click({ 'data-action': 'nav', 'data-page': 'me' });
+  check('我页含身份切换列表', s.html().includes('身份切换（本机多身份模拟）') && s.html().includes('阿禾') && s.html().includes('当前'));
+
+  s.click({ 'data-action': 'switch-actor', 'data-id': 'ahe' });
+  check('切换到阿禾身份', s.html().includes('当前身份：阿禾') && s.html().includes('演示身份'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'chats' });
+  check('按参与者过滤会话', s.html().includes('共盈生活·共建群') && !s.html().includes('议事讨论群'));
+
+  s.click({ 'data-action': 'open-chat', 'data-id': 'c1' });
+  check('以阿禾视角打开会话', s.html().includes('msg-me') && s.html().includes('以 阿禾 的身份'));
+
+  const input = { value: '我周六上午有空' };
+  s.ctx.document.getElementById = ((orig) => (id) => {
+    if (id === 'app') return s.appEl;
+    if (id === 'toast') return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+    if (id === 'msg-input') return input;
+    return orig(id);
+  })(s.ctx.document.getElementById);
+  s.click({ 'data-action': 'send', 'data-id': 'c1' });
+  check('切换身份后发言署名该身份', s.html().includes('我周六上午有空') && s.store.cg_chat_state.includes('"from":"ahe"'));
+
+  let st = JSON.parse(s.store.cg_chat_state);
+  let chat = st.chats.find((c) => c.id === 'c1');
+  const sentId = chat.messages[chat.messages.length - 1].id;
+  s.click({ 'data-action': 'recall', 'data-id': sentId });
+  check('2 分钟内可撤回自己的消息', s.html().includes('已撤回一条消息') && !s.html().includes('我周六上午有空'));
+
+  s.click({ 'data-action': 'nav', 'data-page': 'me' });
+  s.click({ 'data-action': 'switch-actor', 'data-id': 'me' });
+  s.click({ 'data-action': 'nav', 'data-page': 'chats' });
+  check('切回主身份恢复全部会话', s.html().includes('议事讨论群'));
+  s.click({ 'data-action': 'open-chat', 'data-id': 'c1' });
+  check('已读回执：对方打开过后显示已读', s.html().includes('receipt read') && s.html().includes('已读'));
+
+  s.click({ 'data-action': 'reply', 'data-id': 'c1-m2' });
+  check('引用条出现', s.html().includes('reply-bar') && s.html().includes('引用 阿禾') && s.html().includes('周末有空一起去看看吗'));
+  input.value = '同意，上午九点集合';
+  s.click({ 'data-action': 'send', 'data-id': 'c1' });
+  check('发送带引用的消息', s.html().includes('class="quote"') && s.html().includes('同意，上午九点集合'));
+
+  /* 图片消息 */
+  s.appEl.listeners.change({ target: { id: 'img-file', files: [{ name: 'price.png', type: 'image/png', size: 2048 }] } });
+  check('发送图片消息', s.html().includes('msg-img') && s.html().includes('data:image/png;base64,AAAA') && s.store.cg_chat_state.includes('"type":"image"'));
+
+  /* 群聊工具与 @ */
+  s.click({ 'data-action': 'nav', 'data-page': 'chats' });
+  s.click({ 'data-action': 'open-chat', 'data-id': 'c3' });
+  input.value = '';
+  s.click({ 'data-action': 'mention', 'data-id': 'ahe' });
+  check('@按钮插入成员名', input.value === '@阿禾 ');
+  input.value = '@共建者-0421 周六上午九点集合';
+  s.click({ 'data-action': 'send', 'data-id': 'c3' });
+  check('@自己高亮显示', s.html().includes('class="mention"') && s.html().includes('@共建者-0421'));
+
+  s.click({ 'data-action': 'panel', 'data-panel': 'chain' });
+  s.withValues({ 'chain-title': '周末去核对价目表', 'chain-first': '我带相机' }, () => s.click({ 'data-action': 'submit-chain', 'data-id': 'c3' }));
+  check('发起群接龙', s.html().includes('群接龙') && s.html().includes('周末去核对价目表') && s.html().includes('1. 共建者-0421') && s.html().includes('我带相机'));
+
+  s.click({ 'data-action': 'panel', 'data-panel': 'poll' });
+  s.withValues({ 'poll-question': '周末几点集合？', 'poll-options': '上午 9 点 / 下午 3 点' }, () => s.click({ 'data-action': 'submit-poll', 'data-id': 'c3' }));
+  check('发起群投票', s.html().includes('群投票') && s.html().includes('周末几点集合？') && s.html().includes('上午 9 点') && s.html().includes('下午 3 点'));
+
+  st = JSON.parse(s.store.cg_chat_state);
+  chat = st.chats.find((c) => c.id === 'c3');
+  const pollId = chat.messages.filter((m) => m.type === 'poll').pop().id;
+  s.click({ 'data-action': 'vote-poll', 'data-id': pollId, 'data-opt': 'o1' });
+  check('投票并显示票数', s.html().includes('上午 9 点 ✓') && s.html().includes('1 票'));
+  s.click({ 'data-action': 'vote-poll', 'data-id': pollId, 'data-opt': 'o2' });
+  st = JSON.parse(s.store.cg_chat_state);
+  chat = st.chats.find((c) => c.id === 'c3');
+  const poll = chat.messages.filter((m) => m.type === 'poll').pop();
+  check('可改票且一人一票', poll.options[0].votes.length === 0 && poll.options[1].votes.length === 1 && s.html().includes('下午 3 点 ✓'));
+
+  s.click({ 'data-action': 'panel', 'data-panel': 'notice' });
+  s.withValues({ 'notice-input': '新公告：周末核对价目表，不发广告、不刷好评。' }, () => s.click({ 'data-action': 'submit-notice', 'data-id': 'c3' }));
+  check('编辑群公告生效', s.html().includes('新公告：周末核对价目表') && s.store.cg_chat_state.includes('不发广告、不刷好评'));
+
+  /* 另一身份参与接龙 */
+  s.click({ 'data-action': 'nav', 'data-page': 'me' });
+  s.click({ 'data-action': 'switch-actor', 'data-id': 'ahe' });
+  s.click({ 'data-action': 'nav', 'data-page': 'chats' });
+  s.click({ 'data-action': 'open-chat', 'data-id': 'c3' });
+  const chainId = JSON.parse(s.store.cg_chat_state).chats.find((c) => c.id === 'c3').messages.filter((m) => m.type === 'chain').pop().id;
+  s.click({ 'data-action': 'join-chain', 'data-id': chainId });
+  check('另一身份参与接龙', s.html().includes('2. 阿禾') && s.html().includes('已接龙'));
+
+  /* 同机多标签页实时同步 */
+  const remote = JSON.parse(s.store.cg_chat_state);
+  remote.chats.find((c) => c.id === 'c3').messages.push({ id: 'c3-remote1', from: 'linjian', text: '另一标签页发来的消息', type: 'text', at: Date.now(), readBy: ['linjian'] });
+  s.store.cg_chat_state = JSON.stringify(remote);
+  s.bcInstances[0].onmessage({ data: { t: 'state' } });
+  check('另一标签页写入后本页实时刷新', s.html().includes('另一标签页发来的消息'));
+  check('本页发送会向同步通道广播', s.bcInstances[0].sent.length > 0);
+}
+
 /* ---------------- 运行 ---------------- */
 
 testLife();
 testCouncil();
 testLedger();
 testChat();
+testChatP0();
 
 console.log('\n' + (failed === 0 ? 'PASS' : 'FAIL') + ' — ' + passed + '/' + (passed + failed) + ' 项通过');
 if (failed > 0) process.exit(1);
