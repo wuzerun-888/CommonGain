@@ -349,9 +349,9 @@
       '</section>' +
       '<div class="section-head"><h2>四大模块</h2><span>一个账户累计贡献</span></div>' +
       '<div class="mod-grid">' +
-        moduleCard('life', '电商生态', '共盈生活', '身边小店，值得被看见：真实体验与有用验证。', state.life.experiences.length + ' 条体验', 'nav', '进入') +
-        moduleCard('chat', '信息生态', '共盈沟通', '单聊、群聊、通讯录与广场动态。', unread > 0 ? unread + ' 条未读' : state.chat.contacts.length + ' 位好友', 'nav', '进入') +
-        moduleCard('council', '协同治理', '共盈议事', '规则由参与者共同讨论，一人一票。', voting + ' 项表决中', 'nav', '进入') +
+        moduleCard('life', '电商生态', '生活', '身边小店，值得被看见：真实体验与有用验证。', state.life.experiences.length + ' 条体验', 'nav', '进入') +
+        moduleCard('chat', '信息生态', '沟通', '单聊、群聊、通讯录与广场动态。', unread > 0 ? unread + ' 条未读' : state.chat.contacts.length + ' 位好友', 'nav', '进入') +
+        moduleCard('council', '协同治理', '议事', '规则由参与者共同讨论，一人一票。', voting + ' 项表决中', 'nav', '进入') +
         moduleCard('ledger', '信任基础设施', '透明账本', '每一笔分账，都能自己算一遍。', money(state.ledger.gross, 0) + ' 预演', 'open-ledger', '查看') +
       '</div>' +
       '<div class="notice">电商生态负责创造价值，信息生态负责连接与商量；分配合理化是做大蛋糕之后的结果，不是出发点。所有金额均为预演（税前），可能为零。</div>' +
@@ -389,7 +389,7 @@
     }).join('') || '<p class="empty">这个类别下还没有体验。</p>';
 
     return '<main class="page">' +
-      '<div class="page-head"><h1>共盈生活</h1><p>身边小店，值得被看见：只记录真实到店或购买的体验，邻居点「有用」来验证。不涉及支付、下单或配送。</p></div>' +
+      '<div class="page-head"><h1>生活</h1><p>身边小店，值得被看见：只记录真实到店或购买的体验，邻居点「有用」来验证。不涉及支付、下单或配送。</p></div>' +
       '<div class="chip-row">' + chips + '</div>' +
       '<div class="chip-row sub">' +
         '<button class="chip' + (ui.lifeSort === 'latest' ? ' active' : '') + '" data-action="life-sort" data-sort="latest">最新</button>' +
@@ -405,7 +405,7 @@
       return '<option value="' + s.id + '">' + esc(s.name) + ' · ' + esc(s.category) + '</option>';
     }).join('');
     return '<main class="page">' +
-      '<button class="back-btn" data-action="nav" data-page="life">← 共盈生活</button>' +
+      '<button class="back-btn" data-action="nav" data-page="life">← 生活</button>' +
       '<div class="page-head"><h1>分享真实体验</h1><p>最多 240 字；请写清具体细节（去了什么时候、买了什么、价格如何），不夸大、不贬低。</p></div>' +
       '<section class="card block form">' +
         '<label>哪家小店<select id="f-shop">' + opts + '</select></label>' +
@@ -428,7 +428,7 @@
       return '<button class="seg' + (ui.chatTab === t.key ? ' active' : '') + '" data-action="chat-tab" data-tab="' + t.key + '">' + t.label + '</button>';
     }).join('') + '</div>';
     var body = ui.chatTab === 'moments' ? chatMoments() : (ui.chatTab === 'contacts' ? chatContacts() : chatList());
-    return '<main class="page"><div class="page-head"><h1>共盈沟通</h1><p>共盈生态里的沟通与轻社交：消息仅保存在本机，不会真正发给对方；无广告、无算法推荐、不拉人头。</p></div>' + seg + body + '</main>';
+    return '<main class="page"><div class="page-head"><h1>沟通</h1><p>共盈生态里的沟通与轻社交：消息仅保存在本机，不会真正发给对方；无广告、无算法推荐、不拉人头。</p></div>' + seg + body + '</main>';
   }
 
   function chatList() {
@@ -560,7 +560,7 @@
     }).join('') || '<p class="empty">这个类别下还没有提案。</p>';
 
     return '<main class="page">' +
-      '<div class="page-head"><h1>共盈议事</h1><p>公开提案、公开讨论、一人一票；贡献多少不增加表决票数。正式身份系统建立前，线上表决仅为试运行记录。</p></div>' +
+      '<div class="page-head"><h1>议事</h1><p>公开提案、公开讨论、一人一票；贡献多少不增加表决票数。正式身份系统建立前，线上表决仅为试运行记录。</p></div>' +
       '<div class="chip-row">' + chips + '<button class="btn btn-primary btn-sm push-right" data-action="nav" data-page="proposal-new">发起提案</button></div>' +
       '<div class="list">' + cards + '</div>' +
       '</main>';
@@ -609,7 +609,7 @@
     }
 
     return '<main class="page detail">' +
-      '<button class="back-btn" data-action="nav" data-page="council">← 共盈议事</button>' +
+      '<button class="back-btn" data-action="nav" data-page="council">← 议事</button>' +
       '<div class="card detail-card">' +
         '<div class="card-top"><span class="pill pill-' + meta.cls + '">' + esc(meta.label) + '</span><span class="cat-tag">' + esc(cat.label) + '</span><span class="deadline">' + esc(deadlineText(p)) + '</span></div>' +
         '<h1>' + esc(p.title) + '</h1><p class="byline">提案人 ' + esc(p.author) + ' · ' + esc(kit.fmtDate(p.createdAt)) + '</p>' +
@@ -637,7 +637,7 @@
     var opts = Object.keys(CATS).map(function (k) {
       return '<option value="' + k + '">' + esc(CATS[k].label) + ' — ' + esc(CATS[k].desc) + '</option>';
     }).join('');
-    return '<main class="page"><button class="back-btn" data-action="nav" data-page="council">← 共盈议事</button>' +
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="council">← 议事</button>' +
       '<div class="page-head"><h1>发起提案</h1><p>提案应包含：问题与现状、目标与方案、影响与风险、如何复盘。发起后进入讨论阶段（贡献 +3 预演）。</p></div>' +
       '<section class="card block form">' +
         '<label>标题<input id="f-title" maxlength="60" placeholder="一句话说清要解决什么"></label>' +
@@ -754,8 +754,8 @@
       '<div class="page-head"><h1>边界与规则</h1><p>共盈计划是一个开源工程原型：先做大生产价值与用户体验，分配合理化是结果，不是出发点。</p></div>' +
       '<section class="card block"><h2 class="block-title">一个 APP、两大生态</h2>' +
         '<ul class="rule-bullets">' +
-          '<li>电商生态（共盈生活）直接创造生产价值，是当前优先模块；</li>' +
-          '<li>信息生态（共盈沟通）负责连接与商量，加上协同治理（共盈议事）与信任基础设施（透明账本）；</li>' +
+          '<li>电商生态（生活）直接创造生产价值，是当前优先模块；</li>' +
+          '<li>信息生态（沟通）负责连接与商量，加上协同治理（议事）与信任基础设施（透明账本）；</li>' +
           '<li>四个场景原型继续作为单点验证场，统一 APP 只做聚合。</li>' +
         '</ul></section>' +
       '<section class="card block"><h2 class="block-title">平台归谁：使用者即所有者</h2>' +

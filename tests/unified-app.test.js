@@ -111,7 +111,8 @@ s.load([
 ]);
 
 const home = s.html();
-check('首页渲染四大模块', home.includes('你好，共建者-0421') && home.includes('共盈生活') && home.includes('共盈沟通') && home.includes('共盈议事') && home.includes('透明账本'));
+check('首页渲染四大模块', home.includes('你好，共建者-0421') && home.includes('电商生态') && home.includes('信息生态') && home.includes('协同治理') && home.includes('信任基础设施') && home.includes('透明账本'));
+check('模块卡标题使用短名', !home.includes('共盈生活') && !home.includes('共盈沟通') && !home.includes('共盈议事') && home.includes('电商生态'));
 check('首页无 undefined/NaN', !home.includes('undefined') && !home.includes('NaN'));
 check('首页含成员资格与合规脚注', home.includes('等额成员资格') && home.includes('CG-000421') && home.includes('预演（税前）'));
 check('底部导航 5 项', ['首页', '生活', '沟通', '议事', '我的'].every((t) => home.includes('>' + t + '<')));
