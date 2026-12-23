@@ -38,16 +38,17 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 
 ## 现在就能看：统一 APP + 四个场景原型
 
-仓库里已公开统一 APP 与四个可直接打开的场景原型（纯前端、无需安装、无需后端，数据只存在你自己的浏览器里）：
+仓库里已公开统一 APP 与四个可直接打开的场景原型（纯前端、无需安装、无需后端，数据只存在你自己的浏览器里）。**点「在线体验」即可直接打开页面**（GitHub Pages 托管），仓库内源码见括号中的链接：
 
-| 原型 | 一句话 | 打开 |
-| --- | --- | --- |
-| 共盈生活 | 身边小店，值得被看见：真实体验、有用验证、贡献记录 | [apps/commongain-life/index.html](apps/commongain-life/index.html) |
-| 共盈议事 | 规则由参与者共同讨论：提案、讨论、一人一票表决 | [apps/commongain-council/index.html](apps/commongain-council/index.html) |
-| 透明账本 | 每一笔分账，都能自己算一遍：毛收入拆分、3% 封顶、税前/代扣/税后 | [apps/commongain-ledger/index.html](apps/commongain-ledger/index.html) |
-| 共盈沟通 | 和共建者聊在一起：单聊、群聊、通讯录、广场动态；无广告、无算法推荐、不拉人头 | [apps/commongain-chat/index.html](apps/commongain-chat/index.html) |
+| 原型 | 一句话 | 在线体验 | 源码 |
+| --- | --- | --- | --- |
+| 统一 APP（一个入口聚合四个模块） | 生活 + 沟通 + 议事 + 透明账本，共用一份身份与贡献记录，可添加到主屏幕 | **https://wuzerun-888.github.io/CommonGain/apps/commongain/** | [apps/commongain](apps/commongain/index.html) |
+| 共盈生活 | 身边小店，值得被看见：真实体验、有用验证、贡献记录 | https://wuzerun-888.github.io/CommonGain/apps/commongain-life/ | [apps/commongain-life](apps/commongain-life/index.html) |
+| 共盈议事 | 规则由参与者共同讨论：提案、讨论、一人一票表决 | https://wuzerun-888.github.io/CommonGain/apps/commongain-council/ | [apps/commongain-council](apps/commongain-council/index.html) |
+| 透明账本 | 每一笔分账，都能自己算一遍：毛收入拆分、3% 封顶、税前/代扣/税后 | https://wuzerun-888.github.io/CommonGain/apps/commongain-ledger/ | [apps/commongain-ledger](apps/commongain-ledger/index.html) |
+| 共盈沟通 | 和共建者聊在一起：单聊、群聊、通讯录、广场动态；无广告、无算法推荐、不拉人头 | https://wuzerun-888.github.io/CommonGain/apps/commongain-chat/ | [apps/commongain-chat](apps/commongain-chat/index.html) |
 
-统一 APP（一个入口聚合以上四个模块，可添加到主屏幕）：[apps/commongain/index.html](apps/commongain/index.html)。可添加为 PWA 离线使用（Service Worker 缓存外壳、IndexedDB 存图片、「我的」可导出/导入备份）。
+> 说明：GitHub 上直接点 `.html` 文件只会显示源码，不会渲染页面；要看可交互的页面请用上面的「在线体验」地址。统一 APP 可添加为 PWA 离线使用（Service Worker 缓存外壳、IndexedDB 存图片、「我的」可导出/导入备份）。GitHub Pages 是纯静态托管，所以那里是**离线演示模式**；要体验在线登录、群聊、集市下单与审核后台，请按下方 P1/P2 自部署 `services/im-gateway`。
 
 **阶段 1 在线服务（P1，自部署）**：`services/im-gateway` 已支持 SQLite 持久化、手机验证码登录、好友/私聊/群聊、群公告/接龙/投票、SSE 实时收发，并可同源托管统一 APP。**阶段 2（内容安全 + 交易闭环）**：敏感词拦截、拉黑、举报、口令保护的人工审核后台（`/admin.html`），以及共盈集市（商家入驻人工审核 → 商品 → 订单 → 支付 → 发货 → 收货/退款）。支付默认是**不产生真实扣款的模拟测试通道**，真实收款需接入持牌支付网关 webhook。本地体验：`npm run start:gateway` 后打开 `http://127.0.0.1:8787/`（审核后台 `/admin.html`，口令见启动日志或 `CG_ADMIN_TOKEN`）；部署（systemd / Docker / Caddy HTTPS）见 [docs/architecture/在线服务部署指南.md](docs/architecture/在线服务部署指南.md)。仍不含实名认证、资金托管与分账清算、消息推送；离线演示模式不含交易。
 
@@ -57,7 +58,7 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 - **直接下载 iOS 测试包（IPA）**：[CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa)（iOS 15.0+，**未签名**，不能直装：用 Sideloadly 以自己 Apple ID 重签，或用 Xcode 自签运行，两步走法与免费账号 7 天续签见 [mobile/README.md](mobile/README.md)）
 - 全部版本与校验值见 [Releases](https://github.com/wuzerun-888/CommonGain/releases)，构建方式见 [mobile/README.md](mobile/README.md)
 
-统一入口页：[apps/index.html](apps/index.html)。所有原型里的金额均为**预演（税前）**，种子数据为虚构演示数据，不涉及任何真实支付或资金。
+统一入口页：[apps/index.html](apps/index.html)（在线体验：https://wuzerun-888.github.io/CommonGain/apps/ ）。所有原型里的金额均为**预演（税前）**，种子数据为虚构演示数据，不涉及任何真实支付或资金。
 
 分配算法的权威实现在 `shared/engine/`（贡献计量、账本、身份、税务、参数阶梯），带 50 项测试：`node shared/engine/test/engine.test.js`，可自行复现。
 
