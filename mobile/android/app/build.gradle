@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.commongain.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.commongain.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    buildTypes {
+        release {
+            // 仓库不保存任何签名密钥；正式发布时由发布环境注入签名配置
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// 纯本地离线原型：不引入任何第三方依赖，也不申请 INTERNET 权限

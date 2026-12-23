@@ -1,0 +1,70 @@
+/* 共盈场景 App 轻底座 —— 设计 tokens 与基础 reset
+ * 源文件：shared/app-kit/app-kit.css，改动后需同步到所有场景 App 拷贝。
+ */
+:root {
+  --cg-bg: #f4f5f1;
+  --cg-card: #ffffff;
+  --cg-ink: #1c2420;
+  --cg-ink-2: #55625b;
+  --cg-ink-3: #8a968f;
+  --cg-line: #e6e9e3;
+  --cg-green: #1f7a5c;
+  --cg-green-dark: #165a44;
+  --cg-green-soft: #e6f2ec;
+  --cg-orange: #e0672f;
+  --cg-orange-soft: #fdf0e8;
+  --cg-radius: 18px;
+  --cg-shadow: 0 8px 24px rgba(28, 36, 32, 0.07);
+  --cg-nav-h: 66px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  color: var(--cg-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button { cursor: pointer; }
+
+.cg-compliance {
+  margin: 18px 4px 6px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--cg-ink-3);
+}
+
+.cg-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translate(-50%, 14px);
+  background: rgba(28, 36, 32, 0.92);
+  color: #fff;
+  font-size: 12.5px;
+  padding: 10px 15px;
+  border-radius: 999px;
+  z-index: 80;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  max-width: 86vw;
+  text-align: center;
+}
+
+.cg-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

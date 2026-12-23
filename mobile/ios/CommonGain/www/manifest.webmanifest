@@ -1,0 +1,14 @@
+{
+  "name": "共盈 CommonGain",
+  "short_name": "共盈",
+  "description": "一个 APP：电商生态 + 信息生态，使用者即所有者（开源工程原型）",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#1f7a5c",
+  "background_color": "#f4f5f1",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

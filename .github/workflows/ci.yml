@@ -23,3 +23,5 @@ jobs:
         run: node tests/unified-app.test.js
       - name: im-gateway 骨架自测
         run: node tests/im-gateway.test.js
+      - name: 移动端原生外壳校验
+        run: node tests/mobile.test.js

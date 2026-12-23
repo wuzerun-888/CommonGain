@@ -1,0 +1,4 @@
+// 共盈 Android 外壳 · 顶层构建（零第三方运行时依赖，仅 Android Gradle Plugin）
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

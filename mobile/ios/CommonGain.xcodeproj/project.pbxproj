@@ -1,0 +1,199 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4B565D1B5C69D8857A44ABE3 /* www in Resources */ = {isa = PBXBuildFile; fileRef = 31C269D324CA1FA5AA51D4FA /* www */; };
+		6512073C0C80E2A2055735EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD83F4FC043389CB2A9CFFC /* AppDelegate.swift */; };
+		98B9C0798629B6685E37D1A5 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A56A867B5D3105A74CA301 /* WebViewController.swift */; };
+		D44F2846E8BCF284018537BF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A9DE05800BC289C38E6BF94B /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1AD83F4FC043389CB2A9CFFC /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		2BC3A048CDD312201C19D468 /* CommonGain.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CommonGain.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		31C269D324CA1FA5AA51D4FA /* www */ = {isa = PBXFileReference; lastKnownFileType = folder; name = www; path = CommonGain/www; sourceTree = SOURCE_ROOT; };
+		A9DE05800BC289C38E6BF94B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C8A56A867B5D3105A74CA301 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		028F2538C0EEE9B15446ACF2 = {
+			isa = PBXGroup;
+			children = (
+				48084037EEE9F90EC81AC5E6 /* CommonGain */,
+				C2921486793C50D6467CDA6B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		48084037EEE9F90EC81AC5E6 /* CommonGain */ = {
+			isa = PBXGroup;
+			children = (
+				1AD83F4FC043389CB2A9CFFC /* AppDelegate.swift */,
+				A9DE05800BC289C38E6BF94B /* Assets.xcassets */,
+				C8A56A867B5D3105A74CA301 /* WebViewController.swift */,
+				31C269D324CA1FA5AA51D4FA /* www */,
+			);
+			path = CommonGain;
+			sourceTree = "<group>";
+		};
+		C2921486793C50D6467CDA6B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2BC3A048CDD312201C19D468 /* CommonGain.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D01FD2D7E6950ABA428CE72C /* CommonGain */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 377B99CCE1B1BC56CEF9AFF4 /* Build configuration list for PBXNativeTarget "CommonGain" */;
+			buildPhases = (
+				BE13C64F53E2A5B876817FD9 /* Sources */,
+				B40CB84BF237EAA396891841 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CommonGain;
+			productName = CommonGain;
+			productReference = 2BC3A048CDD312201C19D468 /* CommonGain.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7026973F976F98C6A5AB163D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					D01FD2D7E6950ABA428CE72C = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 23EF0C290F69E4A4D4C1582A /* Build configuration list for PBXProject "CommonGain" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 028F2538C0EEE9B15446ACF2;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D01FD2D7E6950ABA428CE72C /* CommonGain */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B40CB84BF237EAA396891841 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D44F2846E8BCF284018537BF /* Assets.xcassets in Resources */,
+				4B565D1B5C69D8857A44ABE3 /* www in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BE13C64F53E2A5B876817FD9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6512073C0C80E2A2055735EE /* AppDelegate.swift in Sources */,
+				98B9C0798629B6685E37D1A5 /* WebViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3C7FF1D1777A88CC7E5B70E8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CommonGain/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.commongain.app;
+				PRODUCT_NAME = CommonGain;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		875D1CC0D1D93CE866F8A744 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CommonGain/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.commongain.app;
+				PRODUCT_NAME = CommonGain;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C24F9E8D6441B0B04CEC157A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		EF97408CDB997E1A66FA441C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		23EF0C290F69E4A4D4C1582A /* Build configuration list for PBXProject "CommonGain" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C24F9E8D6441B0B04CEC157A /* Debug */,
+				EF97408CDB997E1A66FA441C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		377B99CCE1B1BC56CEF9AFF4 /* Build configuration list for PBXNativeTarget "CommonGain" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3C7FF1D1777A88CC7E5B70E8 /* Debug */,
+				875D1CC0D1D93CE866F8A744 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7026973F976F98C6A5AB163D /* Project object */;
+}

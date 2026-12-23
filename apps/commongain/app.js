@@ -440,7 +440,7 @@
   }
 
   function moduleCard(key, kicker, title, desc, stat, action, actionLabel) {
-    return '<article class="mod-card" data-action="' + action + '" data-id="' + key + '">' +
+    return '<article class="mod-card" data-action="' + action + '" data-id="' + key + '" data-page="' + key + '">' +
       '<span class="mod-kicker">' + esc(kicker) + '</span>' +
       '<h3>' + esc(title) + '</h3>' +
       '<p>' + esc(desc) + '</p>' +
@@ -1513,6 +1513,25 @@
     kit.toast('提案已发起，进入讨论阶段（贡献 +3 预演）');
     render();
   }
+
+  /* ---------- 原生外壳返回键桥接（浏览器内无副作用） ---------- */
+
+  function nativeBack() {
+    var parentPage = {
+      life: 'home', publish: 'life', chat: 'home', chatroom: 'chat', friend: 'chat',
+      council: 'home', proposal: 'council', 'proposal-new': 'council', ledger: 'home', me: 'home', rules: 'me'
+    };
+    var target = parentPage[ui.page];
+    if (!target) return false;
+    ui.page = target;
+    ui.id = null;
+    ui.replyTo = null;
+    ui.panel = null;
+    render();
+    if (window.scrollTo && target !== 'home' && target !== 'chat') window.scrollTo(0, 0);
+    return true;
+  }
+  if (typeof window !== 'undefined') window.__cgBack = nativeBack;
 
   /* ---------- 启动 ---------- */
 
