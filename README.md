@@ -30,7 +30,7 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 移动端原生外壳（v0.1.0，离线原型，未上架）：Android 与 iOS 工程在 [mobile/](mobile/README.md)，打包同一套统一 APP 网页资产，不申请网络权限，构建与限制见该目录说明。
 
 - **直接下载 Android 测试包（APK）**：[CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk)（Android 7.0+，debug 签名、仅限内部测试，卸载即清空本地数据）
-- **直接下载 iOS 测试包（IPA）**：[CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa)（iOS 15.0+，**未签名**，需用 Sideloadly / 爱思助手 / AltStore 以自己 Apple ID 重签后安装，或下载源码用 Xcode 自签运行）
+- **直接下载 iOS 测试包（IPA）**：[CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa)（iOS 15.0+，**未签名**，不能直装：用 Sideloadly 以自己 Apple ID 重签，或用 Xcode 自签运行，两步走法与免费账号 7 天续签见 [mobile/README.md](mobile/README.md)）
 - 全部版本与校验值见 [Releases](https://github.com/wuzerun-888/CommonGain/releases)，构建方式见 [mobile/README.md](mobile/README.md)
 
 统一入口页：[apps/index.html](apps/index.html)。所有原型里的金额均为**预演（税前）**，种子数据为虚构演示数据，不涉及任何真实支付或资金。

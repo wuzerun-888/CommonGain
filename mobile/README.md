@@ -8,7 +8,7 @@
 | 平台 | 文件 | 要求与说明 |
 | --- | --- | --- |
 | Android | [CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk) | Android 7.0+，debug 签名，允许未知来源后直接安装，仅限内部测试 |
-| iOS | [CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa) | iOS 15.0+（arm64），**未签名**，不能直装：需用 Sideloadly / 爱思助手 / AltStore 以自己 Apple ID 重签（免费账号约 7 天续签），或用 Xcode 打开工程自签运行 |
+| iOS | [CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa) | iOS 15.0+（arm64），**未签名**，不能直装：用 Sideloadly 以自己 Apple ID 重签（步骤见下文「路线二」），或用 Xcode 打开工程自签（「路线一」），免费账号约 7 天续签 |
 
 ---
 
@@ -141,9 +141,9 @@ bash mobile/scripts/build-ios-ipa.sh
 
 > 本机校验说明：当前环境 Xcode 15.2 未安装 iOS 模拟器运行时 / iOS 平台组件，`xcodebuild` 无法找到 destination；已通过 `swiftc -typecheck`（iphoneos/iphonesimulator）与直接编译打包模拟器 `.app`（含 `actool` 编译图标、ad-hoc 签名、`codesign --verify` 通过）验证源码与资源可构建。安装 Xcode 的 iOS 平台组件后即可用上面命令直接产出 `.app`。
 
-**真机安装：免费 Apple ID 自签（Xcode 路线）**
+**真机安装路线一：Xcode（免费 Apple ID 自签，需 Mac + 数据线）**
 
-免费 Apple ID 的签名只能由你本人在自己 Mac 上用 Xcode 完成（签名证书与描述文件由 Apple 按你的账号 + 设备 UDID 现场签发，无法由别人代签或提前生成）。工程已设为自动签名（`CODE_SIGN_STYLE = Automatic`），按下面步骤走即可：
+免费 Apple ID 的签名只能由你本人在自己电脑上完成（签名证书与描述文件由 Apple 按你的账号 + 设备 UDID 现场签发，无法由别人代签或提前生成）。工程已设为自动签名（`CODE_SIGN_STYLE = Automatic`），按下面步骤走即可：
 
 1. **准备 Xcode 账号**：Xcode → Settings… → Accounts → 「+」→ Apple ID，登录你的 Apple ID（免费个人团队，无需付费）。
 2. **安装 iOS 平台组件**：Xcode → Settings… → Platforms → 下载 iOS 17.2（约 6–7 GB）。缺它时 `xcodebuild` 会报 `iOS 17.2 is not installed`、找不到 destination。本机当前磁盘仅剩约 17 GB，下载前先腾点空间。
@@ -153,10 +153,23 @@ bash mobile/scripts/build-ios-ipa.sh
 6. **运行**：Xcode 顶部设备选你的 iPhone → 点 Run（▶）。首次会在手机上提示「未受信任的开发者」，去 设置 → 通用 → VPN 与设备管理 → 信任你的开发者证书，再点一次打开。
 7. **有效期**：免费账号签出的应用 **7 天过期**，到期后重新点一次 Run 即可续签；只能装在你自己的设备上，最多同时 3 个应用。
 
-> ⚠️ 版本匹配是本机的主要限制：这台 Mac 是 macOS 13.7.8（Intel）+ Xcode 15.2，最高只支持 iOS 17.2 平台（Xcode 16 起要求 macOS 14.5+）。如果你的 iPhone 已经升到 iOS 18 及以上，Xcode 15.2 无法识别该设备，路线改用：
-> - **Sideloadly（推荐给新系统）**：Mac 版 Sideloadly 登录你的 Apple ID，选 Release 附件里的 `CommonGain-iOS-v0.1.0-unsigned.ipa` 重签并安装（它自带新系统支持，无需 Xcode），装完同样 7 天续签；
-> - 或在更新的 Mac（macOS 14.5+ / Xcode 16+）上打开本工程自签；
-> - 或暂时用 PWA：iPhone Safari 打开 GitHub Pages 上的统一 APP → 分享 → 添加到主屏幕，零签名、即点即用，功能与外壳内一致（唯一差别是离线打开需要联网加载页面）。
+**真机安装路线二：Sideloadly（不用装 Xcode / 不用下平台组件，推荐 iOS 18 及以上新系统）**
+
+Sideloadly 是一个桌面端自签工具：把已经打好的未签名 IPA 交给它，它用你的 Apple ID 向 Apple 申请签名并直接装到连着的 iPhone。适合本机 Xcode 15.2 认不了新系统手机的情况。
+
+1. **准备**：一台 Mac 或 Windows 电脑、一根数据线、你的 Apple ID（免费即可）、Release 附件 [CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa)（下载到电脑上，不用解压）。
+2. **下载 Sideloadly**：只从官网 https://sideloadly.io 下载对应系统版本（macOS 选 macOS 包），安装。若 macOS 提示「无法验证开发者」，到 系统设置 → 隐私与安全性 点「仍要打开」。第三方工具不在本仓库维护范围内，安装失败时先升级到官网最新版。
+3. **接手机**：数据线连电脑，iPhone 解锁并点「信任此电脑」；iPhone 上打开 设置 → 隐私与安全性 → **开发者模式**（iOS 16+，打开后重启手机）。
+4. **填写并安装**：打开 Sideloadly →
+   - 顶部 **Device** 选你的 iPhone；
+   - 把 `.ipa` 文件拖进窗口（或点 IPA 图标选择文件）；
+   - **Apple ID** 填你的 Apple ID（仅用于向 Apple 申请个人签名；你的密码直接交给 Apple 登录，Sideloadly 不代存；开了双重认证时按弹窗输入验证码）；
+   - 点 **Start**，等进度走完，应用会装到手机桌面。
+5. **首次打开**：若提示「未受信任的开发者」，去 设置 → 通用 → VPN 与设备管理 → 点你的 Apple ID（或开发者证书）→ 信任，再点应用打开。
+6. **续签**：免费 Apple ID 签出的应用 **7 天过期**，到期后连电脑，Sideloadly 里同一套设置再点一次 Start 即覆盖续签（应用内本地数据一般保留，仍建议重要内容自行备份）；最多同时 3 个自签应用，仅限本人设备。
+7. **安全提醒**：只用你自己的 Apple ID，不要把密码或验证码发给任何人或陌生工具；Sideloadly 不会提供、也不应被用于任何绕过签名或破解；它只是把 IPA 用你自己的免费签名装到你自己手机上的工具，不是上架或公发渠道。
+
+> ⚠️ 版本匹配是本机的主要限制：这台 Mac 是 macOS 13.7.8（Intel）+ Xcode 15.2，最高只支持 iOS 17.2 平台（Xcode 16 起要求 macOS 14.5+）。如果你的 iPhone 已经升到 iOS 18 及以上，Xcode 15.2 无法识别该设备，走上面**路线二（Sideloadly）**最省事；也可在更新的 Mac（macOS 14.5+ / Xcode 16+）上打开本工程自签；或者先用 PWA：iPhone Safari 打开 GitHub Pages 上的统一 APP → 分享 → 添加到主屏幕，零签名、即点即用，功能与外壳内一致（唯一差别是离线打开需要联网加载页面）。
 
 ### 4）图标（可选重新生成）
 
