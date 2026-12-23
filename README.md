@@ -16,9 +16,9 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 
 ## 一图看懂
 
-![共盈计划核心机制：先做大蛋糕，再把分配摊开来讲——1 做大蛋糕（一个 APP，电商生态＋信息生态）；2 算清每一笔（真实收入：参与者分账 65%、发展基金 20%、运营成本 15%；其中 30% 按人头、70% 按贡献，单人权重 ≤ 3%）；3 规则大家定（实名即得一份社员股，一人一票，不可交易，不承诺股息）](docs/assets/core-mechanism-poster.svg)
+![共盈计划核心机制：先做大蛋糕，再把分配摊开来讲——1 做大蛋糕（一个 APP，电商生态＋信息生态）；2 算清每一笔（真实收入：参与者分账 65%、发展基金 20%、运营成本 15%；其中 30% 按人头、70% 按贡献，单人权重 ≤ 3%）；3 规则大家定（实名即得一份社员股，一人一票，不可交易，不承诺股息；投票定取舍、证据定事实、记分定发言权）](docs/assets/core-mechanism-poster.svg)
 
-三步：**做大蛋糕 → 算清每一笔 → 规则大家定**。图中所有金额与比例均为「预演（税前）」的机制演示口径，不构成收益承诺；保底池与分账比例是当期可分配收入的计提比例，不是保本承诺。矢量源文件在 [`docs/assets/core-mechanism-poster.svg`](docs/assets/core-mechanism-poster.svg)，参数定义在 `shared/engine/ledger.js` 与 `shared/engine/contribution.js`。
+三步：**做大蛋糕 → 算清每一笔 → 规则大家定**，遵循**投票定取舍、证据定事实、记分定发言权**。图中所有金额与比例均为「预演（税前）」的机制演示口径，不构成收益承诺；保底池与分账比例是当期可分配收入的计提比例，不是保本承诺。矢量源文件在 [`docs/assets/core-mechanism-poster.svg`](docs/assets/core-mechanism-poster.svg)，参数定义在 `shared/engine/ledger.js` 与 `shared/engine/contribution.js`，治理分轨规则见 [`docs/architecture/治理决策精度设计.md`](docs/architecture/治理决策精度设计.md)。
 
 ## 现在就能看：统一 APP + 四个场景原型
 
