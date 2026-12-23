@@ -8,6 +8,8 @@
   var cfg = window.CG_APP_CONFIG;
   var kit = window.CGAppKit;
   var CG = window.CommonGain;
+  var media = window.CGMediaStore || null;
+  var CloudClient = window.CGCloud || null;
   var store = kit.createStore(cfg.storagePrefix);
 
   var APP_SEED = window.CG_APP_SEED || {};
@@ -46,13 +48,16 @@
   };
 
   var RECALL_MS = 120000;
-  var IMG_MAX = 300 * 1024;
+  var IMG_MAX = 1536 * 1024;
+  var BACKUP_MAX = 6 * 1024 * 1024;
   var ALIAS = { azhen: '阿珍', afu: '阿福', xiaoyu: '小雨' };
   var IDENTITY_IDS = ['me', 'ahe', 'linjian', 'shitou'];
   var ui = { page: 'home', id: null, chatTab: 'chats', lifeFilter: '全部', lifeSort: 'latest', councilFilter: 'all', replyTo: null, panel: null };
   var state = null;
   var actor = null;
   var syncChannel = null;
+  var lastQuotaWarn = 0;
+  var cloud = { client: null, status: 'offline', user: null, baseUrl: '', token: '', deviceId: '', es: null, error: '' };
 
   function esc(s) { return kit.esc(s); }
   function val(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
@@ -132,6 +137,7 @@
       contrib: [],
       life: { experiences: lifeExps, useful: [] },
       chat: {
+        names: {},
         contacts: CHAT_SEED.contacts.map(function (c) { return { id: c.id, name: c.name, note: c.note, tag: c.tag }; }),
         pending: CHAT_SEED.pending.map(function (p) { return { id: p.id, name: p.name, reason: p.reason }; }),
         suggested: CHAT_SEED.suggested.map(function (s) { return { id: s.id, name: s.name, note: s.note, tag: s.tag }; }),
@@ -149,6 +155,8 @@
     var saved = store.read('state', null);
     if (saved && saved.life && saved.chat && saved.council && saved.ledger) {
       if (Array.isArray(saved.council.proposals)) saved.council.proposals.forEach(normalizeProposal);
+      if (!saved.chat.names) saved.chat.names = {};
+      votesByActor();
       return saved;
     }
     var init = buildInitial();
@@ -156,8 +164,16 @@
     return init;
   }
 
+  function warnStorageFull() {
+    var now = Date.now();
+    if (now - lastQuotaWarn < 8000) return;
+    lastQuotaWarn = now;
+    kit.toast('本机存储空间不足，刚才的改动没有保存。请到「我的 → 导出备份」后清理或重置数据。');
+  }
+
   function save() {
-    store.write('state', state);
+    var ok = store.write('state', state);
+    if (!ok) warnStorageFull();
     try { if (syncChannel) syncChannel.postMessage({ t: 'state', at: Date.now() }); } catch (e) { /* 忽略 */ }
   }
 
@@ -241,6 +257,7 @@
   }
   function nameOf(id) {
     if (id === 'me') return state.nickname;
+    if (state.chat.names && state.chat.names[id]) return state.chat.names[id];
     var c = findContact(id);
     if (c) return c.name;
     var i;
@@ -266,10 +283,19 @@
   }
   function visibleChats() {
     var a = currentActor();
-    return state.chat.chats.filter(function (c) { return inChat(c, a); });
+    var online = isOnline();
+    return state.chat.chats.filter(function (c) {
+      if (online ? !c.cloud : c.cloud) return false;
+      return inChat(c, a);
+    });
   }
   function unreadFor(c, a) {
     var n = 0;
+    if (c.cloud) {
+      var cursor = (c.reads && c.reads[myUserId()]) || 0;
+      c.messages.forEach(function (m) { if (m.from !== 'me' && (m.seq || 0) > cursor) n += 1; });
+      return n;
+    }
     c.messages.forEach(function (m) {
       if (m.from !== a && (!m.readBy || m.readBy.indexOf(a) < 0)) n += 1;
     });
@@ -307,6 +333,15 @@
     return null;
   }
   function markRead(c) {
+    if (c.cloud) {
+      var myId = myUserId();
+      if (!c.reads) c.reads = {};
+      if ((c.reads[myId] || 0) < (c.lastSeq || 0)) c.reads[myId] = c.lastSeq || 0;
+      if (isOnline() && cloud.client) {
+        cloud.client.markRead(c.id, c.lastSeq || 0).catch(function () { /* 离线时下次打开再同步 */ });
+      }
+      return;
+    }
     var a = currentActor();
     c.messages.forEach(function (m) {
       if (!m.readBy) m.readBy = [];
@@ -322,6 +357,32 @@
     for (var i = 0; i < state.council.proposals.length; i++) if (state.council.proposals[i].id === id) return state.council.proposals[i];
     return null;
   }
+  /* 表决按身份记账：state.council.myVotes = { actorId: { proposalId: 'for'|'against'|'abstain' } }
+   （旧数据为平铺的 { proposalId: vote }，读取时自动迁移到 me 名下） */
+  function votesByActor() {
+    var mv = state.council.myVotes;
+    if (!mv || typeof mv !== 'object') { state.council.myVotes = {}; return state.council.myVotes; }
+    var keys = Object.keys(mv);
+    var legacy = keys.some(function (k) { return typeof mv[k] === 'string'; });
+    if (legacy) {
+      var wrapped = { me: {} };
+      keys.forEach(function (k) {
+        if (typeof mv[k] === 'string') wrapped.me[k] = mv[k];
+        else if (mv[k] && typeof mv[k] === 'object') wrapped[k] = mv[k];
+      });
+      state.council.myVotes = wrapped;
+    }
+    return state.council.myVotes;
+  }
+  function actorVotes(a) {
+    var all = votesByActor();
+    if (!all[a]) all[a] = {};
+    return all[a];
+  }
+  function voteOf(p, a) {
+    return actorVotes(a || currentActor())[p.id] || null;
+  }
+
   function tally(p) {
     var v = p.votes;
     var valid = v['for'] + v.against;
@@ -440,6 +501,416 @@
     return { sim: sim, rows: rows, totalWithheld: totalWithheld, totalNet: totalNet, fairness: sim.fairness || norm.report || {} };
   }
 
+  /* ---------- 在线服务（P1）：设备 / 手机验证码登录、好友、会话缓存、SSE 实时同步 ----------
+ * 在线时沟通模块走 services/im-gateway：本地 state.chat 只当缓存，本机演示会话被隐藏（退出在线后恢复）。
+ * 未配置服务地址且非同源部署时，一切保持离线演示行为。 */
+
+var CLOUD_KEY = 'cloud';
+  var DEVICE_KEY = 'device';
+
+  function cloudLoad() {
+    var saved = store.read(CLOUD_KEY, null);
+    if (saved && typeof saved === 'object') {
+      cloud.baseUrl = String(saved.baseUrl || '');
+      cloud.token = String(saved.token || '');
+      cloud.user = saved.user || null;
+    }
+    cloud.deviceId = store.read(DEVICE_KEY, '');
+    if (!cloud.deviceId) {
+      cloud.deviceId = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+      store.write(DEVICE_KEY, cloud.deviceId);
+    }
+  }
+  function cloudSave() {
+    store.write(CLOUD_KEY, { baseUrl: cloud.baseUrl, token: cloud.token, user: cloud.user });
+  }
+  function isOnline() { return cloud.status === 'online' && !!cloud.token && !!cloud.user; }
+  function myUserId() { return cloud.user ? cloud.user.userId : null; }
+  /* 当前使用者在本机演示 / 在线服务里的身份键：在线时是服务端 userId，离线时是演示身份 id */
+  function selfId() { return isOnline() ? (myUserId() || 'me') : currentActor(); }
+  function newClientMsgId() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+
+  function cloudErrText(e) {
+    var msg = e && e.message ? e.message : '网络错误';
+    if (e && e.status === 401) return '登录已失效，请重新登录';
+    var map = {
+      'already joined': '你已经接龙过了',
+      'already voted': '你已经投给这个选项了',
+      'message recalled': '这条消息已撤回',
+      'recall window expired': '超过 2 分钟，不能撤回',
+      'not a member': '你不在这个会话里',
+      'option not found': '选项不存在',
+      'unsupported action': '该操作不支持',
+      'not found': '内容不存在',
+      'forbidden': '没有权限'
+    };
+    return map[msg] || msg;
+  }
+
+  function hydrateMedia(root) {
+    if (media && media.hydrate) media.hydrate(root);
+  }
+
+  function initServiceWorker() {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+      if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol || '')) return;
+      if (location.hostname === 'app.commongain.local') return; /* 原生壳自带离线资产，无需 SW */
+      navigator.serviceWorker.register('./sw.js').catch(function () { /* 不支持时静默忽略 */ });
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function safeRender() {
+    var ae = typeof document !== 'undefined' ? document.activeElement : null;
+    if (ae && ae.tagName && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) return;
+    render();
+  }
+
+  function initCloud() {
+    cloudLoad();
+    if (!CloudClient || typeof fetch === 'undefined') return;
+    var httpPage = typeof location !== 'undefined' && /^https?:$/.test(location.protocol || '') && location.hostname !== 'app.commongain.local';
+    if (!cloud.baseUrl && !httpPage) return; /* file:// 本地打开或原生壳默认离线 */
+    cloudProbe(cloud.baseUrl || '', !!cloud.baseUrl);
+  }
+
+  function normalizeCloudUrl(u) {
+    var s = String(u || '').trim();
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'http' + '://' + s;
+    return s.replace(/\/+$/, '');
+  }
+
+  function cloudProbe(url, explicit) {
+    if (!CloudClient) { kit.toast('在线模块未加载'); return; }
+    url = normalizeCloudUrl(url);
+    cloud.client = CloudClient.createClient({ baseUrl: url });
+    cloud.client.setToken(cloud.token || '');
+    cloud.status = cloud.token ? 'connecting' : 'need-login';
+    cloud.error = '';
+    render();
+    cloud.client.health().then(function (h) {
+      if (!h || !h.ok) throw new Error('服务不可用');
+      cloud.baseUrl = url || '';
+      cloudSave();
+      if (cloud.token) return cloudConnect();
+      cloud.status = 'need-login';
+      render();
+    }).catch(function (e) {
+      cloud.status = 'offline';
+      cloud.client = null;
+      cloud.token = cloud.token || '';
+      if (explicit) { cloud.error = '连接失败：' + cloudErrText(e); kit.toast(cloud.error); }
+      render();
+    });
+  }
+
+  function cloudConnect() {
+    if (!cloud.client) return Promise.reject(new Error('未连接'));
+    cloud.client.setToken(cloud.token || '');
+    cloud.status = 'connecting';
+    render();
+    return cloud.client.me().then(function (r) {
+      cloud.user = r.user;
+      cloudSave();
+      state.nickname = cloud.user.name;
+      return cloudSyncAll();
+    }).then(function () {
+      cloud.status = 'online';
+      cloudSubscribe();
+      save();
+      render();
+      kit.toast('已连接在线服务：' + cloud.user.name);
+      return true;
+    }).catch(function (e) {
+      if (e && e.status === 401) {
+        cloud.token = ''; cloud.user = null; cloud.status = 'need-login'; cloudSave();
+        kit.toast('登录已失效，请重新登录');
+      } else {
+        cloud.status = 'offline';
+        cloud.error = '连接失败：' + cloudErrText(e);
+        kit.toast(cloud.error);
+      }
+      render();
+      return false;
+    });
+  }
+
+  function cloudLogout() {
+    if (cloud.es) { try { cloud.es.close(); } catch (e) { /* 忽略 */ } }
+    cloud.es = null; cloud.token = ''; cloud.user = null; cloud.status = 'offline'; cloud.error = '';
+    cloud.client = CloudClient ? CloudClient.createClient({ baseUrl: cloud.baseUrl }) : null;
+    cloudSave();
+    setActor('me');
+    ui.page = 'me'; ui.id = null; ui.replyTo = null; ui.panel = null;
+    kit.toast('已退出在线账号，回到本机离线演示');
+    render();
+  }
+
+  function cloudDeviceLogin() {
+    if (!cloud.client) { kit.toast('请先连接服务'); return; }
+    cloud.client.authDevice({ deviceId: cloud.deviceId, name: state.nickname }).then(function (r) {
+      cloud.token = r.token; cloudSave();
+      return cloudConnect();
+    }, function (e) { kit.toast('登录失败：' + cloudErrText(e)); });
+  }
+
+  function cloudSmsCode() {
+    if (!cloud.client) { kit.toast('请先连接服务'); return; }
+    var phone = val('cloud-phone');
+    if (!/^1[3-9]\d{9}$/.test(phone)) { kit.toast('请输入正确的 11 位手机号'); return; }
+    cloud.client.smsCode(phone).then(function (r) {
+      kit.toast(r.devCode ? ('验证码已发送（本地开发模式：' + r.devCode + '）') : '验证码已发送，5 分钟内有效');
+    }, function (e) { kit.toast('发送失败：' + cloudErrText(e)); });
+  }
+
+  function cloudSmsLogin() {
+    if (!cloud.client) { kit.toast('请先连接服务'); return; }
+    var phone = val('cloud-phone'), code = val('cloud-code');
+    if (!/^1[3-9]\d{9}$/.test(phone)) { kit.toast('请输入正确的 11 位手机号'); return; }
+    if (!/^\d{6}$/.test(code)) { kit.toast('请输入 6 位验证码'); return; }
+    cloud.client.smsLogin({ phone: phone, code: code, name: state.nickname }).then(function (r) {
+      cloud.token = r.token; cloudSave();
+      return cloudConnect();
+    }, function (e) { kit.toast('登录失败：' + cloudErrText(e)); });
+  }
+
+  function cloudMapFriend(f) {
+    return { id: f.userId, name: f.name, note: '在线共建者', tag: '好友', online: true };
+  }
+
+  function cloudAddFriend() {
+    if (!isOnline() || !cloud.client) { kit.toast('请先登录在线服务'); return; }
+    var fid = val('cloud-friend-id');
+    if (!fid) { kit.toast('请输入对方的用户 ID'); return; }
+    cloud.client.addFriend(fid).then(function (r) {
+      if (!state.chat.contacts.some(function (c) { return c.id === r.friend.userId; })) state.chat.contacts.push(cloudMapFriend(r.friend));
+      cloudRebuildNames();
+      save();
+      kit.toast('已添加好友：' + r.friend.name);
+      render();
+    }, function (e) { kit.toast('添加失败：' + cloudErrText(e)); });
+  }
+
+  function cloudAddFriendById(fid) {
+    if (!isOnline() || !cloud.client) { kit.toast('请先登录在线服务'); return; }
+    cloud.client.addFriend(fid).then(function (r) {
+      if (!state.chat.contacts.some(function (c) { return c.id === r.friend.userId; })) state.chat.contacts.push(cloudMapFriend(r.friend));
+      cloudRebuildNames();
+      save();
+      kit.toast('已添加好友：' + r.friend.name);
+      render();
+    }, function (e) { kit.toast('添加失败：' + cloudErrText(e)); });
+  }
+
+  function cloudCreateGroup() {
+    if (!isOnline() || !cloud.client) { kit.toast('请先登录在线服务'); return; }
+    var name = val('cloud-group-name');
+    if (name.length < 1) { kit.toast('请填写群名称'); return; }
+    var ids = val('cloud-group-members').split(/[,，\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    cloud.client.createChat({ type: 'group', name: name.slice(0, 40), memberIds: ids }).then(function (r) {
+      cloudMergeChat(r.chat);
+      cloudRebuildNames();
+      save();
+      ui.page = 'chatroom'; ui.id = r.chat.chatId; ui.replyTo = null; ui.panel = null;
+      kit.toast('群聊已创建');
+      render();
+    }, function (e) { kit.toast('创建失败：' + cloudErrText(e)); });
+  }
+
+  function cloudMergeChat(sc) {
+    var myId = myUserId();
+    var members = (sc.members || []).filter(function (id) { return id !== myId; });
+    var chat = findChat(sc.chatId);
+    if (!chat) { chat = { id: sc.chatId, messages: [], lastSeq: 0 }; state.chat.chats.push(chat); }
+    chat.cloud = true;
+    chat.type = sc.type === 'direct' ? 'direct' : 'group';
+    chat.peer = sc.type === 'direct' ? (members[0] || null) : null;
+    chat.name = sc.name || null;
+    chat.members = members;
+    chat.memberNames = sc.memberNames || chat.memberNames || {};
+    chat.notice = sc.notice || '';
+    chat.reads = sc.reads || chat.reads || {};
+    if (sc.updatedAt && sc.updatedAt > (chat.updatedAt || 0)) chat.updatedAt = sc.updatedAt;
+    return chat;
+  }
+
+  function cloudMapMessage(sm) {
+    var myId = myUserId();
+    var mine = sm.from === myId;
+    return {
+      id: (mine ? 'me' : sm.from) + ':' + sm.clientMsgId,
+      clientMsgId: sm.clientMsgId,
+      seq: sm.seq || 0,
+      from: mine ? 'me' : sm.from,
+      fromName: sm.fromName || '',
+      type: sm.type || 'text',
+      text: sm.text || '',
+      image: sm.image || undefined,
+      title: sm.title || undefined,
+      note: sm.note || undefined,
+      question: sm.question || undefined,
+      options: sm.options || undefined,
+      items: sm.items || undefined,
+      recalled: !!sm.recalled,
+      reply: null,
+      at: sm.at || Date.now(),
+      readBy: []
+    };
+  }
+
+  function cloudMergeMessage(ch, sm) {
+    if (!sm || !sm.clientMsgId) return;
+    var m = cloudMapMessage(sm);
+    if (sm.replyTo) {
+      for (var i = 0; i < ch.messages.length; i++) {
+        var t = ch.messages[i];
+        if (t.clientMsgId === sm.replyTo || t.id === sm.replyTo) { m.reply = { id: t.id, from: t.from, text: snippet(t) }; break; }
+      }
+    }
+    var found = -1;
+    for (var j = 0; j < ch.messages.length; j++) if (ch.messages[j].id === m.id) { found = j; break; }
+    if (found >= 0) ch.messages[found] = m; else ch.messages.push(m);
+    ch.messages.sort(function (a, b) { return ((a.seq || 0) - (b.seq || 0)) || ((a.at || 0) - (b.at || 0)); });
+    if (m.seq && m.seq > (ch.lastSeq || 0)) ch.lastSeq = m.seq;
+    if (m.at > (ch.updatedAt || 0)) ch.updatedAt = m.at;
+  }
+
+  function cloudPullChat(ch) {
+    if (!cloud.client || !ch.cloud) return Promise.resolve(ch);
+    return cloud.client.sync(ch.id, ch.lastSeq || 0).then(function (r) {
+      (r.messages || []).forEach(function (sm) { cloudMergeMessage(ch, sm); });
+      return ch;
+    }, function () { return ch; });
+  }
+
+  function cloudRebuildNames() {
+    var names = state.chat.names || (state.chat.names = {});
+    state.chat.chats.forEach(function (c) {
+      if (!c.cloud || !c.memberNames) return;
+      Object.keys(c.memberNames).forEach(function (id) { if (id !== myUserId()) names[id] = c.memberNames[id]; });
+    });
+    state.chat.contacts.forEach(function (c) { if (c.online) names[c.id] = c.name; });
+  }
+
+  function cloudSyncAll() {
+    if (!cloud.client) return Promise.resolve();
+    return cloud.client.friends().then(function (r) {
+      var friends = (r.friends || []).map(cloudMapFriend);
+      state.chat.contacts = state.chat.contacts.filter(function (c) { return !c.online; }).concat(friends);
+      return cloud.client.chats();
+    }).then(function (r) {
+      (r.chats || []).forEach(cloudMergeChat);
+      cloudRebuildNames();
+      return Promise.all(state.chat.chats.filter(function (c) { return c.cloud; }).map(cloudPullChat));
+    }).then(function () { cloudRebuildNames(); });
+  }
+
+  function cloudPullAll() {
+    if (!cloud.client) return;
+    cloud.client.friends().then(function (r) {
+      var friends = (r.friends || []).map(cloudMapFriend);
+      state.chat.contacts = state.chat.contacts.filter(function (c) { return !c.online; }).concat(friends);
+    }).catch(function () { /* 稍后重试 */ });
+    cloud.client.chats().then(function (r) {
+      (r.chats || []).forEach(cloudMergeChat);
+      cloudRebuildNames();
+      return Promise.all(state.chat.chats.filter(function (c) { return c.cloud; }).map(cloudPullChat));
+    }).then(function () {
+      cloudRebuildNames();
+      save();
+      safeRender();
+    }).catch(function () { /* 断线时保留本机缓存 */ });
+  }
+
+  function cloudSubscribe() {
+    if (!cloud.client) return;
+    if (cloud.es) { try { cloud.es.close(); } catch (e) { /* 忽略 */ } }
+    cloud.es = cloud.client.subscribe({
+      onStatus: function (s) { cloud.stream = s; },
+      onEvent: function (name, data) { cloudOnEvent(name, data); }
+    });
+  }
+
+  function cloudOnEvent(name, data) {
+    if (!data) return;
+    if (name === 'ready') { cloudPullAll(); return; }
+    if (name === 'chat_update') {
+      var cu = data.chatId ? findChat(data.chatId) : null;
+      if (cu && data.chat) {
+        cu.notice = data.chat.notice || '';
+        if (data.chat.updatedAt) cu.updatedAt = data.chat.updatedAt;
+        save();
+        safeRender();
+      }
+      return;
+    }
+    var c = data.chatId ? findChat(data.chatId) : null;
+    if (!c) { cloudPullAll(); return; }
+    if (data.message) cloudMergeMessage(c, data.message);
+    save();
+    safeRender();
+  }
+
+  /* ---------- 备份导出 / 导入（P0） ---------- */
+
+function buildBackup() {
+    return { app: 'commongain', schema: 1, exportedAt: new Date().toISOString(), state: state };
+  }
+
+  function backupFileName() {
+    var d = new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return 'commongain-backup-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+  }
+
+  function exportBackup() {
+    var json = JSON.stringify(buildBackup(), null, 1);
+    try {
+      if (typeof Blob === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL || typeof document === 'undefined') throw new Error('no blob');
+      var blob = new Blob([json], { type: 'application/json' });
+      var a = document.createElement('a');
+      var href = URL.createObjectURL(blob);
+      a.href = href;
+      a.download = backupFileName();
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(href); } catch (e) { /* 忽略 */ } }, 1000);
+      kit.toast('备份已导出（' + backupFileName() + '）');
+    } catch (e) {
+      if (typeof window !== 'undefined' && window.prompt) window.prompt('当前环境不支持直接下载，请复制以下备份内容保存：', json);
+      else kit.toast('当前环境不支持导出');
+    }
+  }
+
+  function importBackupText(text) {
+    var obj;
+    try { obj = JSON.parse(String(text || '')); } catch (e) { kit.toast('备份文件不是有效的 JSON'); return false; }
+    var st = obj && obj.app === 'commongain' ? obj.state : (obj && obj.life && obj.chat && obj.council && obj.ledger ? obj : null);
+    if (!st || !st.life || !st.chat || !st.council || !st.ledger) { kit.toast('备份内容不完整，无法导入'); return false; }
+    if (Array.isArray(st.council.proposals)) st.council.proposals.forEach(normalizeProposal);
+    if (!st.chat.names) st.chat.names = {};
+    state = st;
+    votesByActor();
+    save();
+    ui.page = 'me'; ui.id = null; ui.replyTo = null; ui.panel = null;
+    kit.toast('备份已导入（本机数据已恢复）');
+    render();
+    return true;
+  }
+
+  function handleBackupFile(file) {
+    if (!file) return;
+    if (file.size && file.size > BACKUP_MAX) { kit.toast('备份文件过大（上限 6MB）'); return; }
+    if (typeof FileReader === 'undefined') { kit.toast('当前环境不支持读取文件'); return; }
+    var reader = new FileReader();
+    reader.onload = function () { importBackupText(String(reader.result || '')); };
+    reader.onerror = function () { kit.toast('读取备份文件失败'); };
+    if (typeof reader.readAsText === 'function') reader.readAsText(file);
+    else kit.toast('当前环境不支持读取文件');
+  }
+
   /* ---------- 通用渲染工具 ---------- */
 
   function money(n, digits) {
@@ -470,8 +941,8 @@
   function topbar() {
     return '<header class="topbar">' +
       '<div class="brand"><span class="brand-mark">共</span>' + esc(cfg.name) + '</div>' +
-      '<div class="top-meta"><span class="actor-badge" data-action="nav" data-page="me">当前身份：' + esc(nameOf(currentActor())) + '</span>' +
-      '<span class="proto-badge">原型 · 公开演示版</span></div>' +
+      '<div class="top-meta"><span class="actor-badge" data-action="nav" data-page="me">当前身份：' + esc(isOnline() ? state.nickname : (nameOf(currentActor()) + (currentActor() === 'me' ? '' : '（演示身份）'))) + '</span>' +
+      '<span class="proto-badge">' + (isOnline() ? '在线 · P1' : '原型 · 离线演示') + '</span></div>' +
       '</header>';
   }
 
@@ -511,6 +982,7 @@
     else if (ui.page === 'me') body = renderMe();
     else body = renderRules();
     root.innerHTML = topbar() + body + nav() + kit.complianceFooter(cfg.compliance);
+    hydrateMedia(root);
   }
 
   function moduleCard(key, kicker, title, desc, stat, action, actionLabel) {
@@ -547,7 +1019,7 @@
       '</section>' +
       '<div class="section-head"><h2>四大模块</h2><span>一个账户累计贡献</span></div>' +
       '<div class="mod-grid">' +
-        moduleCard('life', '电商生态', '生活', '身边小店，值得被看见：真实体验与有用验证。', state.life.experiences.length + ' 条体验', 'nav', '进入') +
+        moduleCard('life', '电商生态', '生活', '身边小店，值得被看见：当前只有真实体验与有用验证，不含交易、下单与支付（交易模块规划中）。', state.life.experiences.length + ' 条体验', 'nav', '进入') +
         moduleCard('chat', '信息生态', '沟通', '单聊、群聊、通讯录与广场动态。', unread > 0 ? unread + ' 条未读' : state.chat.contacts.length + ' 位好友', 'nav', '进入') +
         moduleCard('council', '协同治理', '议事', '规则由参与者共同讨论，一人一票。', voting + ' 项表决中', 'nav', '进入') +
         moduleCard('ledger', '信任基础设施', '透明账本', '每一笔分账，都能自己算一遍。', money(state.ledger.gross, 0) + ' 预演', 'open-ledger', '查看') +
@@ -587,7 +1059,7 @@
     }).join('') || '<p class="empty">这个类别下还没有体验。</p>';
 
     return '<main class="page">' +
-      '<div class="page-head"><h1>生活</h1><p>身边小店，值得被看见：只记录真实到店或购买的体验，邻居点「有用」来验证。不涉及支付、下单或配送。</p></div>' +
+      '<div class="page-head"><h1>生活</h1><p>身边小店，值得被看见：只记录真实到店或购买的体验，邻居点「有用」来验证。当前仅体验分享，不含交易、下单与支付（交易模块规划中）。</p></div>' +
       '<div class="chip-row">' + chips + '</div>' +
       '<div class="chip-row sub">' +
         '<button class="chip' + (ui.lifeSort === 'latest' ? ' active' : '') + '" data-action="life-sort" data-sort="latest">最新</button>' +
@@ -626,7 +1098,10 @@
       return '<button class="seg' + (ui.chatTab === t.key ? ' active' : '') + '" data-action="chat-tab" data-tab="' + t.key + '">' + t.label + '</button>';
     }).join('') + '</div>';
     var body = ui.chatTab === 'moments' ? chatMoments() : (ui.chatTab === 'contacts' ? chatContacts() : chatList());
-    return '<main class="page"><div class="page-head"><h1>沟通</h1><p>共盈生态里的沟通与轻社交：消息仅保存在本机，不会真正发给对方；无广告、无算法推荐、不拉人头。</p></div>' + seg + body + '</main>';
+    var blurb = isOnline()
+      ? '已连接在线服务：会话与消息经自建服务器转发、跨设备实时同步（广场动态仍为本机演示）。无广告、无算法推荐、不拉人头。'
+      : '共盈生态里的沟通与轻社交：离线演示模式下消息仅保存在本机，不会真正发给对方；到「我的 → 在线服务」连接服务器后可真实聊天。';
+    return '<main class="page"><div class="page-head"><h1>沟通</h1><p>' + blurb + '</p></div>' + seg + body + '</main>';
   }
 
   function chatList() {
@@ -647,6 +1122,22 @@
   }
 
   function chatContacts() {
+    if (isOnline()) {
+      var onlineFriends = state.chat.contacts.filter(function (c) { return c.online; }).map(function (c) {
+        return '<div class="contact-row" data-action="open-friend" data-id="' + esc(c.id) + '">' + avatar(c.name) +
+          '<div class="contact-main"><b>' + esc(c.name) + '</b><p class="muted small">在线共建者 · ID ' + esc(c.id) + '</p></div>' +
+          '<span class="chevron">›</span></div>';
+      }).join('') || '<p class="empty">还没有好友。输入对方的用户 ID 添加好友（双方互加后即可私聊）。</p>';
+      return '<section class="card block"><h2 class="block-title">添加好友（在线）</h2>' +
+        '<div class="comment-form"><input id="cloud-friend-id" maxlength="64" placeholder="对方的用户 ID，例如 u-1a2b3c4d5e6f" autocomplete="off">' +
+        '<button class="btn btn-primary btn-sm" data-action="cloud-add-friend">添加好友</button></div>' +
+        '<p class="muted small">对方在「我的 → 在线服务」里能看到自己的用户 ID；互加好友后可在好友主页发起私聊。</p></section>' +
+        '<section class="card block"><h2 class="block-title">发起群聊（在线）</h2>' +
+        '<div class="comment-form"><input id="cloud-group-name" maxlength="40" placeholder="群名称，例如：周末核对价目表" autocomplete="off"></div>' +
+        '<div class="comment-form"><input id="cloud-group-members" maxlength="400" placeholder="成员用户 ID，用逗号分隔（可留空，先建群再拉人）" autocomplete="off">' +
+        '<button class="btn btn-primary btn-sm" data-action="cloud-create-group">创建群聊</button></div></section>' +
+        '<section class="card block"><h2 class="block-title">我的好友（' + state.chat.contacts.filter(function (c) { return c.online; }).length + '）</h2>' + onlineFriends + '</section>';
+    }
     var pending = state.chat.pending.map(function (p) {
       return '<div class="contact-row">' + avatar(p.name) +
         '<div class="contact-main"><b>' + esc(p.name) + '</b><p class="muted small">' + esc(p.reason) + '</p></div>' +
@@ -657,14 +1148,14 @@
         '<div class="contact-main"><b>' + esc(s.name) + '</b><p class="muted small">' + esc(s.note) + ' · ' + esc(s.tag) + '</p></div>' +
         '<button class="btn btn-ghost btn-sm" data-action="add-friend" data-id="' + s.id + '">添加</button></div>';
     }).join('') || '<p class="empty">推荐列表里的人都已经是好友了。</p>';
-    var friends = state.chat.contacts.map(function (c) {
+    var friends = state.chat.contacts.filter(function (c) { return !c.online; }).map(function (c) {
       return '<div class="contact-row" data-action="open-friend" data-id="' + c.id + '">' + avatar(c.name) +
         '<div class="contact-main"><b>' + esc(c.name) + '</b><p class="muted small">' + esc(c.note) + ' · ' + esc(c.tag) + '</p></div>' +
         '<span class="chevron">›</span></div>';
     }).join('') || '<p class="empty">还没有好友。</p>';
     return '<section class="card block"><h2 class="block-title">新的朋友</h2>' + pending + '</section>' +
       '<section class="card block"><h2 class="block-title">推荐共建者</h2>' + suggested + '</section>' +
-      '<section class="card block"><h2 class="block-title">我的好友（' + state.chat.contacts.length + '）</h2>' + friends + '</section>';
+      '<section class="card block"><h2 class="block-title">我的好友（' + state.chat.contacts.filter(function (c) { return !c.online; }).length + '）</h2>' + friends + '</section>';
   }
 
   function chatMoments() {
@@ -680,7 +1171,7 @@
         '</div>' +
         (m.likes.length ? '<div class="likes">♥ ' + m.likes.map(esc).join('、') + '</div>' : '') +
         m.comments.map(function (cm) { return '<div class="moment-comment"><b>' + esc(cm.author) + '：</b>' + esc(cm.text) + '</div>'; }).join('') +
-        '<div class="comment-form"><input id="cmt-' + m.id + '" maxlength="120" placeholder="友善评论（仅本机演示）" autocomplete="off">' +
+        '<div class="comment-form"><input id="cmt-' + m.id + '" maxlength="120" placeholder="友善评论（广场动态仅本机演示）" autocomplete="off">' +
           '<button class="btn btn-ghost btn-sm" data-action="comment-moment" data-id="' + m.id + '">评论</button></div>' +
         '</article>';
     }).join('');
@@ -700,15 +1191,23 @@
   function readReceipt(c, m, mine) {
     if (!mine) return '';
     if (c.type === 'direct') {
-      var peerRead = (m.readBy || []).indexOf(c.peer) >= 0;
+      var peerRead = c.cloud && c.reads && m.seq
+        ? ((c.reads[c.peer] || 0) >= m.seq)
+        : (m.readBy || []).indexOf(c.peer) >= 0;
       return '<span class="receipt' + (peerRead ? ' read' : '') + '">' + (peerRead ? '已读' : '未读') + '</span>';
     }
-    var n = (m.readBy || []).filter(function (x) { return x !== m.from; }).length;
+    var n = 0;
+    if (c.cloud && c.reads && m.seq) {
+      var my = myUserId();
+      Object.keys(c.reads).forEach(function (uid) { if (uid !== my && (c.reads[uid] || 0) >= m.seq) n += 1; });
+    } else {
+      n = (m.readBy || []).filter(function (x) { return x !== m.from; }).length;
+    }
     return '<span class="receipt' + (n > 0 ? ' read' : '') + '">' + (n > 0 ? '已读 ' + n + ' 人' : '未读') + '</span>';
   }
   function renderChain(m) {
-    var a = currentActor();
-    var joined = (m.items || []).some(function (it) { return it.actor === a; });
+    var a = selfId();
+    var joined = (m.items || []).some(function (it) { return (it.userId || it.actor) === a; });
     var items = (m.items || []).map(function (it, i) {
       return '<li><b>' + (i + 1) + '. ' + esc(it.name) + '</b>' + (it.note ? ' · ' + esc(it.note) : '') + '</li>';
     }).join('');
@@ -719,7 +1218,7 @@
         (joined ? '已接龙' : '我要接龙') + '</button></div>';
   }
   function renderPoll(m) {
-    var a = currentActor();
+    var a = selfId();
     var total = (m.options || []).reduce(function (s, o) { return s + o.votes.length; }, 0);
     var opts = (m.options || []).map(function (o) {
       var n = o.votes.length;
@@ -749,7 +1248,7 @@
     } else {
       body = '<div class="bubble">';
       if (m.reply) body += '<div class="quote"><b>' + esc(nameOf(m.reply.from)) + '：</b>' + esc((m.reply.text || '').slice(0, 40)) + '</div>';
-      if (m.type === 'image' && m.image) body += '<img class="msg-img" src="' + esc(m.image) + '" alt="图片消息">';
+      if (m.type === 'image' && (m.image || m.mediaId)) body += '<img class="msg-img"' + (m.mediaId ? ' data-media-id="' + esc(m.mediaId) + '"' : ' src="' + esc(m.image) + '"') + ' alt="图片消息">';
       else body += '<span class="bubble-text">' + highlightMentions(m.text) + '</span>';
       body += '</div>';
     }
@@ -824,7 +1323,7 @@
       '</div>' + notice + renderPanel(c) +
       '<div class="msgs">' + (msgs || '<p class="empty">还没有消息，说第一句吧。</p>') + '</div>' +
       '<div class="composer-wrap">' + replyBar + mentionBar + tools +
-      '<div class="composer"><input id="msg-input" maxlength="200" placeholder="以 ' + esc(nameOf(currentActor())) + ' 的身份说点什么（仅本机演示）" autocomplete="off">' +
+      '<div class="composer"><input id="msg-input" maxlength="200" placeholder="以 ' + esc(nameOf(currentActor())) + ' 的身份说点什么' + (c.cloud ? '（在线）' : '（仅本机演示）') + '" autocomplete="off">' +
         '<button class="btn btn-primary btn-sm" data-action="send" data-id="' + c.id + '">发送</button></div></div>' +
       '</main>';
   }
@@ -891,7 +1390,7 @@
     var meta = STATUS[st] || STATUS.discuss;
     var cat = CATS[p.category];
     var t = tally(p);
-    var myVote = state.council.myVotes[p.id] || null;
+    var myVote = voteOf(p);
     var comments = state.council.comments[p.id] || [];
     var kind = kindOf(p);
     var blocked = voteBlocked(p);
@@ -1109,15 +1608,45 @@
 
   /* ---------- 我的 ---------- */
 
+  function renderCloudCard() {
+    var html = '<section class="card block"><h2 class="block-title">在线服务（P1 · 真实多人）</h2>';
+    if (isOnline()) {
+      html += '<p class="muted small">已连接：' + esc(cloud.baseUrl || '同源服务') + ' · 账号：<b>' + esc(cloud.user.name) + '</b>（ID ' + esc(myUserId()) + '）</p>' +
+        '<p class="muted small">沟通模块的会话、消息、好友已走服务端同步并实时推送（SSE）；生活体验、广场动态、议事与账本仍为本机演示数据。</p>' +
+        '<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="cloud-sync">立即同步</button>' +
+        '<button class="btn btn-danger-ghost btn-sm" data-action="cloud-logout">退出在线账号</button></div>';
+    } else if (cloud.status === 'connecting') {
+      html += '<p class="muted small">正在连接并同步在线数据…</p>';
+    } else if (cloud.status === 'need-login') {
+      html += '<p class="muted small">已连上服务：' + esc(cloud.baseUrl || '同源服务') + '。登录后可与真实好友跨设备聊天；不登录则继续离线演示。</p>' +
+        '<div class="form">' +
+        '<label>手机号（短信验证码登录）<input id="cloud-phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="tel"></label>' +
+        '<label>验证码<input id="cloud-code" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code"></label>' +
+        '<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="cloud-sms-code">发送验证码</button>' +
+        '<button class="btn btn-primary btn-sm" data-action="cloud-sms-login">登录</button></div>' +
+        '<button class="btn btn-ghost btn-sm" data-action="cloud-device-login">先用设备匿名登录（内测 / 体验）</button>' +
+        '<p class="muted small">手机号仅用于登录验证，验证码 5 分钟内有效、60 秒内不可重发；未接入短信通道时验证码显示在提示里（本地开发模式）。</p>' +
+        '<button class="btn btn-ghost btn-sm" data-action="cloud-logout">返回离线演示</button>' +
+        '</div>';
+    } else {
+      html += '<p class="muted small">当前为离线演示：数据只在本机。填写自建服务地址（如 127.0.0.1:8787）可切到真实多人模式；同源部署（页面由 im-gateway 托管）时留空即可。</p>' +
+        '<div class="form"><label>服务地址<input id="cloud-url" maxlength="200" placeholder="127.0.0.1:8787（同源部署留空；跨域需 https）" value="' + esc(cloud.baseUrl || '') + '"></label>' +
+        '<div class="btn-row"><button class="btn btn-primary btn-sm" data-action="cloud-connect">检测并连接</button></div>' +
+        (cloud.error ? '<p class="muted small">上次连接失败：' + esc(cloud.error) + '</p>' : '') + '</div>';
+    }
+    return html + '</section>';
+  }
+
   function renderMe() {
     var a = currentActor();
     var myName = nameOf(a);
     var myExps = state.life.experiences.filter(function (e) { return e.author === myName; });
     var myPosts = state.chat.moments.filter(function (m) { return m.author === myName; });
-    var myVotes = Object.keys(state.council.myVotes).map(function (id) {
+    var myVotesMap = actorVotes(a);
+    var myVotes = Object.keys(myVotesMap).map(function (id) {
       var p = findProposal(id);
       if (!p) return '';
-      var label = { 'for': '赞成', against: '反对', abstain: '弃权' }[state.council.myVotes[id]];
+      var label = { 'for': '赞成', against: '反对', abstain: '弃权' }[myVotesMap[id]];
       return '<div class="mini-row"><span>' + esc(p.title) + '</span><em>' + esc(label) + '</em></div>';
     }).join('') || '<p class="empty">还没有参与过表决。</p>';
     var contribHtml = state.contrib.slice(0, 12).map(function (c) {
@@ -1128,21 +1657,26 @@
       '<div class="page-head"><h1>我</h1><p>贡献分是参与记录，不是金额、不可交易、不承诺收益。</p></div>' +
       '<section class="card block profile-card">' + avatar(myName, 'lg') +
         '<h1>' + esc(myName) + '</h1><p class="muted small">' + (a === 'me'
-          ? '等额成员资格（规划中） · 编号 ' + esc(state.memberNo) + ' · 加入于 ' + esc(kit.fmtDate(state.joinedAt))
+          ? (isOnline()
+            ? '在线账号 · 用户 ID ' + esc(myUserId()) + (cloud.user.phoneMasked ? ' · 手机 ' + esc(cloud.user.phoneMasked) : '') + ' · 等额成员资格（规划中）'
+            : '等额成员资格（规划中） · 编号 ' + esc(state.memberNo) + ' · 加入于 ' + esc(kit.fmtDate(state.joinedAt)))
           : '演示身份（虚构） · 仅用于本机多身份体验，不代表真实账号') + '</p>' +
         '<div class="profile-actions">' + (a === 'me' ? '<button class="btn btn-ghost btn-sm" data-action="edit-nick">修改昵称</button>' : '') + '</div>' +
         '<div class="stats"><div><b>' + state.score + '</b><span>贡献分（预演）</span></div>' +
           '<div><b>' + myExps.length + '</b><span>我的体验</span></div>' +
           '<div><b>' + myPosts.length + '</b><span>我的动态</span></div></div>' +
       '</section>' +
+      renderCloudCard() +
       '<section class="card block"><h2 class="block-title">身份切换（本机多身份模拟）</h2>' +
-        '<p class="muted small">同一台设备上模拟多位共建者：切换后，你发的消息以该身份署名，沟通视角也随之切换。再开一个标签页选择另一位身份，两边消息通过 BroadcastChannel / storage 事件实时同步，可用来体验「双人对话」。正式多账号需要服务端账号体系。</p>' +
-        '<div class="identity-list">' + identities().map(function (it) {
-          var cur = it.id === a;
-          return '<button class="identity-row' + (cur ? ' current' : '') + '" data-action="switch-actor" data-id="' + esc(it.id) + '">' +
-            avatar(it.name, 'sm') + '<span class="identity-main"><b>' + esc(it.name) + '</b><span>' + esc(it.note) + '</span></span>' +
-            (cur ? '<em class="current-tag">当前</em>' : '<span class="chevron">›</span>') + '</button>';
-        }).join('') + '</div></section>' +
+        (isOnline()
+          ? '<p class="muted small">当前使用在线账号，不支持切换演示身份。如需体验本机多身份模拟，请先在「在线服务」里退出在线账号。</p>'
+          : '<p class="muted small">同一台设备上模拟多位共建者：切换后，你发的消息以该身份署名，沟通视角与表决记录也随之切换（表决按身份分别记账，每人一票）。再开一个标签页选择另一位身份，两边消息通过 BroadcastChannel / storage 事件实时同步。正式多账号请连接在线服务。</p>' +
+            '<div class="identity-list">' + identities().map(function (it) {
+              var cur = it.id === a;
+              return '<button class="identity-row' + (cur ? ' current' : '') + '" data-action="switch-actor" data-id="' + esc(it.id) + '">' +
+                avatar(it.name, 'sm') + '<span class="identity-main"><b>' + esc(it.name) + '</b><span>' + esc(it.note) + '</span></span>' +
+                (cur ? '<em class="current-tag">当前</em>' : '<span class="chevron">›</span>') + '</button>';
+            }).join('') + '</div>') + '</section>' +
       '<section class="card block"><h2 class="block-title">使用者即所有者（规划中）</h2>' +
         '<p class="muted small">平台由使用它的人共同拥有：每位实名使用者与参与共建者各获一份等额成员资格，不可转让、不可交易、不承诺收益；一人一票参与治理，贡献记录决定贡献分账资格（可能为零）。</p></section>' +
       '<section class="card block"><h2 class="block-title">我的表决</h2>' + myVotes + '</section>' +
@@ -1150,6 +1684,9 @@
       '<div class="btn-stack">' +
         '<button class="btn btn-ghost" data-action="open-ledger">透明账本</button>' +
         '<button class="btn btn-ghost" data-action="nav" data-page="rules">边界与规则</button>' +
+        '<button class="btn btn-ghost" data-action="export-backup">导出备份（JSON）</button>' +
+        '<button class="btn btn-ghost" data-action="import-backup">导入备份</button>' +
+        '<input type="file" id="backup-file" accept="application/json,.json" class="hidden-file">' +
         '<button class="btn btn-danger-ghost" data-action="reset">重置演示数据</button>' +
       '</div>' +
       '</main>';
@@ -1184,10 +1721,15 @@
           '<li>不发币、不搞多级分销、不设资金池、不碰税务红线；</li>' +
           '<li>不承诺任何收益，所有金额均为预演（税前）；</li>' +
           '<li>不替代任何现有通讯或电商工具，不做对抗性比较；</li>' +
-          '<li>不收集手机号与通讯录，不设广告竞价，不涉及支付、红包或转账。</li>' +
+          '<li>离线演示不收集任何账号信息；在线模式的手机号仅用于登录验证、保存在自建服务端，不写入本机，不读取通讯录；不设广告竞价，不涉及支付、红包或转账。</li>' +
         '</ul></section>' +
-      '<section class="card block"><h2 class="block-title">原型限制</h2>' +
-        '<p class="muted">当前是纯前端演示：没有服务端、没有推送，所有数据只保存在本机浏览器；消息不会真正送达；提案表决不构成法定效力；分账仅为模拟预演，不涉及任何真实资金。</p></section>' +
+      '<section class="card block"><h2 class="block-title">三种运行模式</h2>' +
+        '<ul class="rule-bullets">' +
+          '<li>离线演示（默认）：纯前端，数据只在本机浏览器，消息不会真正送达；</li>' +
+          '<li>在线服务（P1）：在「我的 → 在线服务」连接自建的 im-gateway 后，账号、好友、会话与消息走服务端并实时同步；生活体验、广场动态、议事与账本仍为本机演示；</li>' +
+          '<li>原生壳（Android / iOS）：打包同一套页面，离线可用；接入在线服务需要重新打包并开放网络权限。</li>' +
+        '</ul>' +
+        '<p class="muted">当前仍不含：实名认证、内容审核后台、消息推送、交易与支付。提案表决不构成法定效力；分账仅为模拟预演，不涉及任何真实资金。</p></section>' +
       '</main>';
   }
 
@@ -1195,6 +1737,27 @@
 
   function handleAction(action, el) {
     var id = el.getAttribute('data-id');
+
+    if (action === 'cloud-connect') { cloudProbe(val('cloud-url'), true); return; }
+    if (action === 'cloud-device-login') { cloudDeviceLogin(); return; }
+    if (action === 'cloud-sms-code') { cloudSmsCode(); return; }
+    if (action === 'cloud-sms-login') { cloudSmsLogin(); return; }
+    if (action === 'cloud-logout') { cloudLogout(); return; }
+    if (action === 'cloud-sync') {
+      if (!isOnline()) { kit.toast('当前不在线'); return; }
+      cloudPullAll();
+      kit.toast('正在同步…');
+      return;
+    }
+    if (action === 'cloud-add-friend') { cloudAddFriend(); return; }
+    if (action === 'cloud-create-group') { cloudCreateGroup(); return; }
+    if (action === 'export-backup') { exportBackup(); return; }
+    if (action === 'import-backup') {
+      var backupInput = document.getElementById('backup-file');
+      if (backupInput && typeof backupInput.click === 'function') backupInput.click();
+      else kit.toast('当前环境不支持选择文件');
+      return;
+    }
 
     if (action === 'nav') {
       ui.page = el.getAttribute('data-page');
@@ -1317,17 +1880,23 @@
         });
         save();
         render();
+        if (isOnline() && cloud.client) {
+          cloud.client.rename(next).then(function (r) { cloud.user = r.user; cloudSave(); }, function (e) { kit.toast('昵称已在本机修改，但未同步到服务器：' + cloudErrText(e)); });
+        }
       }
       return;
     }
     if (action === 'reset') {
-      if (window.confirm && !window.confirm('重置后本机所有体验、消息、提案表决、贡献记录将恢复为演示数据，确定吗？')) return;
+      if (window.confirm && !window.confirm(isOnline()
+        ? '重置后本机缓存（体验、消息缓存、提案表决、贡献记录）将恢复为演示数据；在线账号与服务端消息不受影响。确定吗？'
+        : '重置后本机所有体验、消息、提案表决、贡献记录将恢复为演示数据，确定吗？')) return;
       state = buildInitial();
       save();
       setActor('me');
       ui.page = 'home'; ui.id = null; ui.chatTab = 'chats'; ui.lifeFilter = '全部'; ui.lifeSort = 'latest'; ui.councilFilter = 'all'; ui.replyTo = null; ui.panel = null;
-      kit.toast('已重置为演示数据');
+      kit.toast('已重置本机数据');
       render();
+      if (isOnline()) cloudPullAll();
     }
   }
 
@@ -1369,16 +1938,27 @@
   function sendMessage(chatId) {
     var c = findChat(chatId);
     if (!c) return;
-    var a = currentActor();
     var text = val('msg-input');
     if (!text) { kit.toast('写点什么再发送'); return; }
+    var target = ui.replyTo ? findMsgIn(c, ui.replyTo) : null;
+    if (c.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线：这条消息未发出，请先连接在线服务'); return; }
+      var payload = { chatId: c.id, clientMsgId: newClientMsgId(), type: 'text', text: text.slice(0, 200) };
+      if (target && !target.recalled) payload.replyTo = target.clientMsgId || target.id;
+      ui.replyTo = null;
+      cloud.client.send(payload).then(function (r) {
+        cloudMergeMessage(c, r.message);
+        addContrib('在「' + chatTitle(c) + '」发言', 1, 'chat');
+        save();
+        kit.toast('已发送（在线）');
+        render();
+      }, function (e) { kit.toast('发送失败：' + cloudErrText(e) + '（消息未发出，请重试）'); });
+      return;
+    }
+    var a = currentActor();
     var now = Date.now();
     var m = { id: c.id + '-u' + now, from: a, text: text.slice(0, 200), type: 'text', at: now, readBy: [a] };
-    if (ui.replyTo) {
-      var target = findMsgIn(c, ui.replyTo);
-      if (target && !target.recalled) m.reply = { id: target.id, from: target.from, text: snippet(target) };
-      ui.replyTo = null;
-    }
+    if (target && !target.recalled) { m.reply = { id: target.id, from: target.from, text: snippet(target) }; ui.replyTo = null; }
     c.messages.push(m);
     c.updatedAt = now;
     addContrib('在「' + chatTitle(c) + '」发言', 1, 'chat');
@@ -1393,6 +1973,16 @@
     var m = found.msg;
     if (m.from !== currentActor()) { kit.toast('只能撤回自己发的消息'); return; }
     if (Date.now() - m.at > RECALL_MS) { kit.toast('超过 2 分钟，不能撤回'); return; }
+    if (found.chat.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线，撤回未生效'); return; }
+      cloud.client.recall(found.chat.id, m.clientMsgId).then(function (r) {
+        cloudMergeMessage(found.chat, r.message);
+        save();
+        kit.toast('已撤回');
+        render();
+      }, function (e) { kit.toast('撤回失败：' + cloudErrText(e)); });
+      return;
+    }
     m.recalled = true;
     m.text = '';
     delete m.image;
@@ -1411,28 +2001,56 @@
     kit.toast('已插入 @' + name);
   }
 
+  function pushLocalImage(c, a, extra) {
+    var now = Date.now();
+    var msg = { id: c.id + '-img' + now + '-' + Math.random().toString(36).slice(2, 5), from: a, text: '', type: 'image', at: now, readBy: [a] };
+    if (extra.mediaId) msg.mediaId = extra.mediaId;
+    if (extra.image) msg.image = extra.image;
+    c.messages.push(msg);
+    c.updatedAt = now;
+    addContrib('在「' + chatTitle(c) + '」发送图片', 1, 'chat');
+    save();
+    kit.toast('图片已发送（仅本机演示，贡献 +1 预演）');
+    render();
+  }
+
   function handleImageFile(file) {
     if (!file) return;
     if (!/^image\//.test(file.type || '')) { kit.toast('只能发送图片文件'); return; }
-    if (file.size > IMG_MAX) { kit.toast('图片请小于 300KB（原型仅保存在本机）'); return; }
+    if (file.size > IMG_MAX) { kit.toast('图片请小于 1.5MB'); return; }
     if (typeof FileReader === 'undefined') { kit.toast('当前环境不支持读取图片'); return; }
     var reader = new FileReader();
     reader.onload = function () {
       var c = findChat(ui.id);
       if (!c) return;
+      var dataUrl = String(reader.result || '');
+      if (c.cloud) {
+        if (!isOnline() || !cloud.client) { kit.toast('当前离线：图片未发出，请先连接在线服务'); return; }
+        cloud.client.send({ chatId: c.id, clientMsgId: newClientMsgId(), type: 'image', image: dataUrl }).then(function (r) {
+          cloudMergeMessage(c, r.message);
+          addContrib('在「' + chatTitle(c) + '」发送图片', 1, 'chat');
+          save();
+          kit.toast('图片已发送（在线）');
+          render();
+        }, function (e) { kit.toast('发送失败：' + cloudErrText(e)); });
+        return;
+      }
       var a = currentActor();
-      var now = Date.now();
-      c.messages.push({ id: c.id + '-img' + now, from: a, text: '', type: 'image', image: String(reader.result || ''), at: now, readBy: [a] });
-      c.updatedAt = now;
-      addContrib('在「' + chatTitle(c) + '」发送图片', 1, 'chat');
-      save();
-      kit.toast('图片已发送（仅本机演示，贡献 +1 预演）');
-      render();
+      if (media && media.available && media.available() && media.put) {
+        /* 图片放 IndexedDB，localStorage 只留 mediaId，避免配额被图片撑爆 */
+        var mid = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        media.put(mid, dataUrl).then(function (ok) {
+          pushLocalImage(c, a, ok ? { mediaId: mid } : { image: dataUrl });
+        }, function () { pushLocalImage(c, a, { image: dataUrl }); });
+      } else {
+        pushLocalImage(c, a, { image: dataUrl });
+      }
     };
     reader.readAsDataURL(file);
   }
 
   function switchActor(id) {
+    if (isOnline()) { kit.toast('在线模式使用真实账号，不支持切换演示身份；请先在「在线服务」退出在线账号'); return; }
     if (id !== 'me' && !findContact(id)) return;
     if (id === currentActor()) { kit.toast('已经是当前身份'); return; }
     setActor(id);
@@ -1450,6 +2068,18 @@
     var title = val('chain-title');
     var note = val('chain-first');
     if (title.length < 2) { kit.toast('接龙主题至少写 2 个字'); return; }
+    if (c.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线，无法发起接龙'); return; }
+      cloud.client.send({ chatId: c.id, clientMsgId: newClientMsgId(), type: 'chain', title: title.slice(0, 40), note: note.slice(0, 40) }).then(function (r) {
+        cloudMergeMessage(c, r.message);
+        ui.panel = null;
+        addContrib('发起群接龙：' + title.slice(0, 12), 1, 'chat');
+        save();
+        kit.toast('接龙已发起（在线）');
+        render();
+      }, function (e) { kit.toast('发起失败：' + cloudErrText(e)); });
+      return;
+    }
     var a = currentActor();
     var now = Date.now();
     c.messages.push({
@@ -1467,8 +2097,19 @@
   function joinChain(msgId) {
     var found = findMsgById(msgId);
     if (!found || found.msg.type !== 'chain') return;
-    var a = currentActor();
     var m = found.msg;
+    if (found.chat.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线，无法接龙'); return; }
+      cloud.client.update({ chatId: found.chat.id, clientMsgId: m.clientMsgId, action: 'chain-join' }).then(function (r) {
+        cloudMergeMessage(found.chat, r.message);
+        addContrib('参与群接龙：' + String(m.title).slice(0, 12), 1, 'chat');
+        save();
+        kit.toast('已接龙（在线）');
+        render();
+      }, function (e) { kit.toast(cloudErrText(e)); });
+      return;
+    }
+    var a = currentActor();
     for (var i = 0; i < m.items.length; i++) if (m.items[i].actor === a) { kit.toast('你已经接龙过了'); return; }
     m.items.push({ actor: a, name: nameOf(a), note: '' });
     found.chat.updatedAt = Date.now();
@@ -1487,6 +2128,18 @@
     if (q.length < 2) { kit.toast('投票问题至少写 2 个字'); return; }
     var parts = raw.split(/[\/／|｜\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
     if (parts.length < 2 || parts.length > 6) { kit.toast('请写 2-6 个选项，用 / 分隔'); return; }
+    if (c.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线，无法发起投票'); return; }
+      cloud.client.send({ chatId: c.id, clientMsgId: newClientMsgId(), type: 'poll', question: q.slice(0, 60), options: parts.map(function (t) { return t.slice(0, 20); }) }).then(function (r) {
+        cloudMergeMessage(c, r.message);
+        ui.panel = null;
+        addContrib('发起群投票：' + q.slice(0, 12), 1, 'chat');
+        save();
+        kit.toast('投票已发起（在线）');
+        render();
+      }, function (e) { kit.toast('发起失败：' + cloudErrText(e)); });
+      return;
+    }
     var a = currentActor();
     var now = Date.now();
     var options = parts.map(function (t, i) { return { id: 'o' + (i + 1), text: t.slice(0, 20), votes: [] }; });
@@ -1503,6 +2156,17 @@
     var found = findMsgById(msgId);
     if (!found || found.msg.type !== 'poll') return;
     var m = found.msg;
+    if (found.chat.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线，无法投票'); return; }
+      cloud.client.update({ chatId: found.chat.id, clientMsgId: m.clientMsgId, action: 'poll-vote', optId: optId }).then(function (r) {
+        cloudMergeMessage(found.chat, r.message);
+        addContrib('参与群投票：' + String(m.question).slice(0, 12), 1, 'chat');
+        save();
+        kit.toast('已投票（在线，可改票）');
+        render();
+      }, function (e) { kit.toast(cloudErrText(e)); });
+      return;
+    }
     var a = currentActor();
     var opt = null;
     var hadVoted = false;
@@ -1526,6 +2190,18 @@
     if (!c || c.type !== 'group') return;
     var text = val('notice-input');
     if (text.length < 4) { kit.toast('群公告至少写 4 个字'); return; }
+    if (c.cloud) {
+      if (!isOnline() || !cloud.client) { kit.toast('当前离线，无法修改群公告'); return; }
+      cloud.client.setNotice(c.id, text.slice(0, 200)).then(function (r) {
+        c.notice = (r.chat && r.chat.notice) || text.slice(0, 200);
+        ui.panel = null;
+        addContrib('更新群公告', 1, 'chat');
+        save();
+        kit.toast('群公告已更新（在线）');
+        render();
+      }, function (e) { kit.toast('更新失败：' + cloudErrText(e)); });
+      return;
+    }
     c.notice = text.slice(0, 200);
     ui.panel = null;
     addContrib('更新群公告', 1, 'chat');
@@ -1536,9 +2212,25 @@
 
   function startDirectChat(contactId) {
     if (!findContact(contactId)) return;
+    if (isOnline()) {
+      if (!cloud.client) return;
+      cloud.client.createChat({ type: 'direct', peerId: contactId }).then(function (r) {
+        var chat = cloudMergeChat(r.chat);
+        cloudRebuildNames();
+        markRead(chat);
+        save();
+        ui.page = 'chatroom';
+        ui.id = chat.id;
+        ui.replyTo = null;
+        ui.panel = null;
+        render();
+      }, function (e) { kit.toast('打开会话失败：' + cloudErrText(e)); });
+      return;
+    }
     var found = null;
-    for (var i = 0; i < state.chat.chats.length; i++) {
-      if (state.chat.chats[i].type === 'direct' && state.chat.chats[i].peer === contactId) { found = state.chat.chats[i]; break; }
+    var list = state.chat.chats;
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i].cloud && list[i].type === 'direct' && list[i].peer === contactId) { found = list[i]; break; }
     }
     if (!found) {
       found = { id: 'u-' + contactId + '-' + Date.now(), type: 'direct', peer: contactId, name: null, members: [], notice: '', updatedAt: Date.now(), messages: [] };
@@ -1571,6 +2263,7 @@
   }
 
   function addFriend(id) {
+    if (isOnline()) { cloudAddFriendById(id); return; }
     if (findContact(id)) { kit.toast('已经是好友了'); return; }
     var s = null;
     for (var i = 0; i < state.chat.suggested.length; i++) if (state.chat.suggested[i].id === id) { s = state.chat.suggested[i]; break; }
@@ -1620,14 +2313,16 @@
     var p = findProposal(id);
     if (!p || p.phase !== 'vote') return;
     if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先回应后才能继续表决'); return; }
-    var prev = state.council.myVotes[id];
+    var actorId = currentActor();
+    var votes = actorVotes(actorId);
+    var prev = votes[id];
     if (prev === vote) { kit.toast('你已经投过这一票'); return; }
     if (prev) p.votes[prev] -= 1;
     p.votes[vote] += 1;
-    state.council.myVotes[id] = vote;
+    votes[id] = vote;
     addContrib('参与表决：' + p.title.slice(0, 14) + (p.title.length > 14 ? '…' : ''), 1, 'council');
     save();
-    kit.toast('已记录：' + ({ 'for': '赞成', against: '反对', abstain: '弃权' }[vote]) + '（可改票，贡献 +1 预演）');
+    kit.toast('已记录：' + ({ 'for': '赞成', against: '反对', abstain: '弃权' }[vote]) + '（' + nameOf(actorId) + ' 一人一票，可改票）');
     render();
   }
 
@@ -1807,8 +2502,14 @@
         var file = t.files && t.files[0];
         if (file) handleImageFile(file);
       }
+      if (t && t.id === 'backup-file') {
+        var bfile = t.files && t.files[0];
+        if (bfile) handleBackupFile(bfile);
+      }
     });
     render();
+    initServiceWorker();
+    initCloud();
   }
 
   if (typeof document !== 'undefined') init();

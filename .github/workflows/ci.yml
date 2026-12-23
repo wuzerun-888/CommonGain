@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
       - name: 引擎测试（50 项）
         run: node shared/engine/test/engine.test.js
       - name: 场景 App 静态校验
@@ -23,5 +23,11 @@ jobs:
         run: node tests/unified-app.test.js
       - name: im-gateway 骨架自测
         run: node tests/im-gateway.test.js
+      - name: 在线服务 P1（短信登录 / 好友 / 群聊 / 持久化 / SSE）
+        run: node tests/im-gateway-p1.test.js
+      - name: 在线客户端 cloud.js 测试
+        run: node tests/online-client.test.js
+      - name: 统一 APP 在线模式联调测试
+        run: node tests/unified-online.test.js
       - name: 移动端原生外壳校验
         run: node tests/mobile.test.js

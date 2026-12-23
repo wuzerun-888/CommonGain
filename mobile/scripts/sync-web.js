@@ -18,7 +18,8 @@ var ROOT = path.resolve(__dirname, '..', '..');
 var SRC = path.join(ROOT, 'apps', 'commongain');
 var FILES = [
   'index.html', 'styles.css', 'app.config.js', 'app-kit.js', 'app-kit.css',
-  'common-gain.js', 'seed.js', 'app.js', 'manifest.webmanifest', 'icon.svg'
+  'common-gain.js', 'seed.js', 'app.js', 'manifest.webmanifest', 'icon.svg',
+  'media-store.js', 'cloud.js'
 ];
 var TARGETS = [
   path.join(ROOT, 'mobile', 'android', 'app', 'src', 'main', 'assets', 'www'),

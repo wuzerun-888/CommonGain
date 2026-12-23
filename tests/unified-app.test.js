@@ -57,13 +57,20 @@ function createStub() {
     constructor(...args) { super(...(args.length ? args : [RealDate.now() + clockOffset])); }
     static now() { return RealDate.now() + clockOffset; }
   }
+  let quotaFail = false;
   const localStorage = {
     getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
-    setItem: (k, v) => { store[k] = String(v); },
+    setItem: (k, v) => { if (quotaFail) throw new Error('QuotaExceededError'); store[k] = String(v); },
     removeItem: (k) => { delete store[k]; }
   };
   const appEl = { innerHTML: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
-  const toastEl = { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+  const toastHistory = [];
+  let toastText = '';
+  const toastEl = {
+    classList: { add() {}, remove() {} }, setAttribute() {},
+    get textContent() { return toastText; },
+    set textContent(v) { toastText = String(v); toastHistory.push(toastText); }
+  };
   const document = {
     getElementById(id) {
       if (id === 'app') return appEl;
@@ -87,6 +94,7 @@ function createStub() {
   }
   class FakeFileReader {
     readAsDataURL() { this.result = 'data:image/png;base64,BBBB'; if (this.onload) this.onload(); }
+    readAsText(file) { this.result = file && file._text ? file._text : ''; if (this.onload) this.onload(); }
   }
   const winListeners = {};
   const ctx = {
@@ -100,7 +108,8 @@ function createStub() {
   vm.createContext(ctx);
 
   return {
-    ctx, appEl, store, bcInstances, winListeners,
+    ctx, appEl, store, bcInstances, winListeners, toastEl, toastHistory,
+    failQuota(on) { quotaFail = !!on; },
     advance(ms) { clockOffset += ms; },
     html() { return appEl.innerHTML; },
     load(files) {
@@ -333,6 +342,71 @@ remote2.chat.chats.find((c) => c.id === 'c3').messages.push({ id: 'c3-r2', from:
 s2.store.cg_app_state = JSON.stringify(remote2);
 s2.bcInstances[0].onmessage({ data: { t: 'state' } });
 check('统一 APP 另一标签页实时刷新', s2.html().includes('另一标签页同步来的消息') && s2.bcInstances[0].sent.length > 0);
+
+/* ---------------- 阶段 0：本机可靠性 ---------------- */
+console.log('\n阶段 0 本机可靠性');
+const s3 = createStub();
+s3.load([
+  'apps/commongain/app.config.js',
+  'apps/commongain/app-kit.js',
+  'apps/commongain/common-gain.js',
+  'apps/commongain/seed.js',
+  'apps/commongain/media-store.js',
+  'apps/commongain/app.js'
+]);
+check('媒体存储：无 IndexedDB 时安全降级（available=false）', !!(s3.ctx.CGMediaStore) && s3.ctx.CGMediaStore.available() === false);
+const swSrc = fs.readFileSync(path.resolve(ROOT, 'apps/commongain/sw.js'), 'utf8');
+check('Service Worker：缓存外壳且不拦截接口请求', swSrc.includes('cg-shell-') && swSrc.includes("'/v1/'") && swSrc.includes('index.html'));
+check('离线诚实文案：顶栏标注“原型 · 离线演示”', s3.html().includes('原型 · 离线演示'));
+
+s3.click({ 'data-action': 'nav', 'data-page': 'council' });
+s3.click({ 'data-action': 'open-proposal', 'data-id': 'p1' });
+s3.click({ 'data-action': 'vote', 'data-id': 'p1', 'data-vote': 'for' });
+let st3 = JSON.parse(s3.store.cg_app_state);
+check('按身份记票：甲身份的表决记在 me 名下', !!(st3.council.myVotes && st3.council.myVotes.me && st3.council.myVotes.me.p1 === 'for') && s3.html().includes('赞成 ✓'));
+s3.click({ 'data-action': 'nav', 'data-page': 'me' });
+s3.click({ 'data-action': 'switch-actor', 'data-id': 'ahe' });
+s3.click({ 'data-action': 'nav', 'data-page': 'council' });
+s3.click({ 'data-action': 'open-proposal', 'data-id': 'p1' });
+check('切换身份后不继承上一身份的已投票标记', !s3.html().includes('赞成 ✓') && !s3.html().includes('反对 ✓'));
+check('顶栏对非默认演示身份标注“（演示身份）”', s3.html().includes('（演示身份）'));
+s3.click({ 'data-action': 'vote', 'data-id': 'p1', 'data-vote': 'against' });
+st3 = JSON.parse(s3.store.cg_app_state);
+check('不同身份各自记票，互不覆盖', st3.council.myVotes.ahe.p1 === 'against' && st3.council.myVotes.me.p1 === 'for' && s3.html().includes('反对 ✓'));
+s3.click({ 'data-action': 'nav', 'data-page': 'me' });
+s3.click({ 'data-action': 'switch-actor', 'data-id': 'me' });
+s3.click({ 'data-action': 'nav', 'data-page': 'council' });
+s3.click({ 'data-action': 'open-proposal', 'data-id': 'p1' });
+check('切回甲身份仍显示自己原来的一票', s3.html().includes('赞成 ✓') && !s3.html().includes('反对 ✓'));
+
+s3.failQuota(true);
+s3.click({ 'data-action': 'nav', 'data-page': 'publish' });
+s3.withValues({ 'f-shop': 's1', 'f-exp-text': '配额测试：早上七点去买菜，价格和菜场一样新鲜。' }, () => s3.click({ 'data-action': 'submit-exp' }));
+check('本机存储写满时给出明确提示而不静默失败', s3.toastHistory.some((x) => x.includes('存储空间不足')));
+s3.failQuota(false);
+
+s3.click({ 'data-action': 'nav', 'data-page': 'me' });
+let exported = null;
+const origPrompt = s3.ctx.prompt;
+s3.ctx.prompt = (msg, def) => { exported = def; return null; };
+s3.click({ 'data-action': 'export-backup' });
+s3.ctx.prompt = origPrompt;
+let parsed = null;
+try { parsed = JSON.parse(exported); } catch (e) { parsed = null; }
+check('导出备份：包含应用标识、版本与完整本机数据', !!(parsed && parsed.app === 'commongain' && parsed.schema === 1 && parsed.state && parsed.state.council.myVotes.ahe.p1 === 'against'));
+const dirty = JSON.parse(s3.store.cg_app_state);
+dirty.life.experiences.unshift({ id: 'dirty-1', shopId: 's1', author: '测试者', text: '脏数据标记不应出现在恢复后的状态里', tags: [], verified: false, baseUseful: 0, ts: Date.now() });
+s3.store.cg_app_state = JSON.stringify(dirty);
+s3.appEl.listeners.change({ target: { id: 'backup-file', files: [{ size: exported.length, _text: exported }] } });
+const afterImport = JSON.parse(s3.store.cg_app_state);
+check('导入备份：恢复本机数据并提示成功', afterImport.council.myVotes.ahe.p1 === 'against' && !afterImport.life.experiences.some((x) => x.id === 'dirty-1') && s3.toastEl.textContent.includes('备份已导入'));
+s3.appEl.listeners.change({ target: { id: 'backup-file', files: [{ size: 38, _text: '{"app":"commongain","state":{}}' }] } });
+check('导入备份：结构不完整的文件被拒绝', JSON.parse(s3.store.cg_app_state).council.myVotes.ahe.p1 === 'against' && s3.toastEl.textContent.includes('无法导入'));
+const legacy = { app: 'commongain', schema: 1, state: JSON.parse(s3.store.cg_app_state) };
+legacy.state.council.myVotes = { p1: 'abstain' };
+s3.appEl.listeners.change({ target: { id: 'backup-file', files: [{ size: 10, _text: JSON.stringify(legacy) }] } });
+const migrated = JSON.parse(s3.store.cg_app_state);
+check('旧版平铺表决记录导入时迁移到当前身份名下', !!(migrated.council.myVotes.me && migrated.council.myVotes.me.p1 === 'abstain') && !Object.prototype.hasOwnProperty.call(migrated.council.myVotes, 'p1'));
 
 console.log('\n' + (failed === 0 ? 'PASS' : 'FAIL') + ' — ' + passed + '/' + (passed + failed) + ' 项通过');
 if (failed > 0) process.exit(1);

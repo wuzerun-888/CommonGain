@@ -17,7 +17,7 @@
 两个平台都是**极薄的原生外壳**，不另写一套业务界面：
 
 - 界面、状态、算法、种子数据全部来自 `apps/commongain/`（网页唯一来源）；
-- `mobile/scripts/sync-web.js` 把 10 个网页文件原样同步到两端 `www/`，测试强制校验逐字节一致；
+- `mobile/scripts/sync-web.js` 把 12 个网页文件（含 `media-store.js`、`cloud.js`）原样同步到两端 `www/`，测试强制校验逐字节一致；`sw.js` 不进入原生壳；
 - 原生层只负责：打包本地网页资产、提供安全上下文（localStorage 持久化）、系统文件选择、原生弹窗（`prompt/confirm/alert`）、返回键与安全区适配。
 
 ```text
@@ -193,6 +193,7 @@ swift mobile/scripts/gen-icons.swift --ios "$PWD/mobile/ios/CommonGain/Assets.xc
 ## 5. 限制与后续
 
 - 这是**离线原型外壳**，不是上架版本：不含账号登录、推送、消息联网同步、崩溃上报与热更新；消息、动态、体验、贡献记录仍只保存在本机。
+- 原生壳内不启用在线模式（`app.js` 在 `app.commongain.local` 域名下跳过 Service Worker 与在线探测），需要在线聊天请用手机浏览器 / PWA 打开部署好的在线服务（见 `docs/architecture/在线服务部署指南.md`）。
 - 真机安装需要自备签名（Android release keystore / Apple Development 证书）；仓库不保存任何密钥。
 - 上架前需按项目合规顺序完成：隐私政策、权限与数据清单、APP 备案、内容治理与算法备案评估等；当前包名 `org.commongain.app` 为占位。
 - 后续接入 `services/im-gateway` 时，再加网络权限与 HTTPS 配置即可，外壳结构与同步纪律不变。

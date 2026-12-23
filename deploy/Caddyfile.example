@@ -1,0 +1,24 @@
+# Caddy 反向代理示例：HTTPS + 同源托管（APP 页面、/v1 API、/v1/chat/stream SSE）
+# 把 YOUR_DOMAIN 换成已备案、已解析到本机的域名；Caddy 会自动申请 Let's Encrypt 证书。
+# 注意：SSE 需要关闭响应缓冲（flush_interval -1），否则消息推送会被攒着不下发。
+
+YOUR_DOMAIN {
+	encode zstd gzip
+	# 安全响应头（可按需调整 CSP）
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# 全部转发给本机 im-gateway：它同时托管 apps/commongain 静态页面与 /v1 接口
+	reverse_proxy 127.0.0.1:8787 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+	}
+
+	log {
+		output file /var/log/caddy/commongain.log
+	}
+}

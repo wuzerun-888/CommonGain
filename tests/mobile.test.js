@@ -32,7 +32,7 @@ function read(rel) {
 console.log('\n移动端 · 网页资产同步');
 var sync = cp.spawnSync(process.execPath, [path.join(ROOT, 'mobile', 'scripts', 'sync-web.js'), '--check'], { encoding: 'utf8' });
 check('两端 www 与 apps/commongain 逐字节一致', sync.status === 0 && /PASS/.test(sync.stdout || ''));
-check('同步脚本覆盖 10 个网页文件 × 2 端', (sync.stdout || '').indexOf('10 个文件 × 2 端') >= 0);
+check('同步脚本覆盖 12 个网页文件 × 2 端', (sync.stdout || '').indexOf('12 个文件 × 2 端') >= 0);
 check('两端 index.html 与统一 APP 一致', read('mobile/android/app/src/main/assets/www/index.html') === read('apps/commongain/index.html') && read('mobile/ios/CommonGain/www/index.html') === read('apps/commongain/index.html'));
 
 /* ---------------- 2. Android ---------------- */

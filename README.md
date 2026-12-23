@@ -33,9 +33,11 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 | 透明账本 | 每一笔分账，都能自己算一遍：毛收入拆分、3% 封顶、税前/代扣/税后 | [apps/commongain-ledger/index.html](apps/commongain-ledger/index.html) |
 | 共盈沟通 | 和共建者聊在一起：单聊、群聊、通讯录、广场动态；无广告、无算法推荐、不拉人头 | [apps/commongain-chat/index.html](apps/commongain-chat/index.html) |
 
-统一 APP（一个入口聚合以上四个模块，可添加到主屏幕）：[apps/commongain/index.html](apps/commongain/index.html)。
+统一 APP（一个入口聚合以上四个模块，可添加到主屏幕）：[apps/commongain/index.html](apps/commongain/index.html)。可添加为 PWA 离线使用（Service Worker 缓存外壳、IndexedDB 存图片、「我的」可导出/导入备份）。
 
-移动端原生外壳（v0.1.0，离线原型，未上架）：Android 与 iOS 工程在 [mobile/](mobile/README.md)，打包同一套统一 APP 网页资产，不申请网络权限，构建与限制见该目录说明。
+**阶段 1 在线服务（P1，自部署）**：`services/im-gateway` 已支持 SQLite 持久化、手机验证码登录、好友/私聊/群聊、群公告/接龙/投票、SSE 实时收发，并可同源托管统一 APP。本地体验：`npm run start:gateway` 后打开 `http://127.0.0.1:8787/`；部署（systemd / Docker / Caddy HTTPS）见 [docs/architecture/在线服务部署指南.md](docs/architecture/在线服务部署指南.md)。仍不含实名认证、内容审核后台、消息推送与交易支付，生活模块只有体验分享。
+
+移动端原生外壳（v0.1.0，离线原型，未上架）：Android 与 iOS 工程在 [mobile/](mobile/README.md)，打包同一套统一 APP 网页资产，不申请网络权限（原生壳内不启用在线模式，在线聊天请用手机浏览器 / PWA 打开部署好的在线服务），构建与限制见该目录说明。
 
 - **直接下载 Android 测试包（APK）**：[CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk)（Android 7.0+，debug 签名、仅限内部测试，卸载即清空本地数据）
 - **直接下载 iOS 测试包（IPA）**：[CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa)（iOS 15.0+，**未签名**，不能直装：用 Sideloadly 以自己 Apple ID 重签，或用 Xcode 自签运行，两步走法与免费账号 7 天续签见 [mobile/README.md](mobile/README.md)）

@@ -1,0 +1,30 @@
+# 共盈沟通在线服务 systemd 单元（同源托管 APP + API + SSE）
+# 安装步骤见 docs/architecture/在线服务部署指南.md
+# 1. 代码放到 /opt/commongain，Node 22.5+ 位于 /usr/bin/node
+# 2. 复制本文件到 /etc/systemd/system/common-gain.service
+# 3. 可选：在 /etc/commongain/env 写环境变量（CG_SMS_WEBHOOK_URL 等）
+# 4. systemctl daemon-reload && systemctl enable --now common-gain
+
+[Unit]
+Description=CommonGain im-gateway (online service, P1)
+After=network.target
+
+[Service]
+Type=simple
+User=commongain
+Group=commongain
+WorkingDirectory=/opt/commongain
+EnvironmentFile=-/etc/commongain/env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning services/im-gateway/index.js --host 127.0.0.1 --port 8787 --db /var/lib/commongain/gateway.db --web apps/commongain
+Restart=on-failure
+RestartSec=3
+# 安全加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/commongain
+
+[Install]
+WantedBy=multi-user.target
