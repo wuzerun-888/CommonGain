@@ -3,7 +3,12 @@
 > 版本 v0.1.0 ｜ 状态：本地构建验证通过的原型外壳，未上架、未签名发布
 > 目标：把 `apps/commongain` 的统一共盈 APP 装进 Android 与 iOS 原生应用，离线可用、零第三方运行时依赖。
 
-**直接下载 Android 测试包**：[CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk)（Android 7.0+，debug 签名，仅限内部测试；全部版本见 [Releases](https://github.com/wuzerun-888/CommonGain/releases)）。iOS 暂无预编译包，按本文件自行用 Xcode 签名构建。
+**直接下载测试包**（全部版本见 [Releases](https://github.com/wuzerun-888/CommonGain/releases)）：
+
+| 平台 | 文件 | 要求与说明 |
+| --- | --- | --- |
+| Android | [CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk) | Android 7.0+，debug 签名，允许未知来源后直接安装，仅限内部测试 |
+| iOS | [CommonGain-iOS-v0.1.0-unsigned.ipa](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-iOS-v0.1.0-unsigned.ipa) | iOS 15.0+（arm64），**未签名**，不能直装：需用 Sideloadly / 爱思助手 / AltStore 以自己 Apple ID 重签（免费账号约 7 天续签），或用 Xcode 打开工程自签运行 |
 
 ---
 
@@ -124,6 +129,15 @@ xcodebuild -project CommonGain.xcodeproj -scheme CommonGain \
 ```bash
 cd mobile/ios && xcodegen generate --spec project.yml
 ```
+
+打未签名 IPA（无需 iOS 模拟器运行时，`xcodebuild` 找不到 destination 时也能出包；用于 Release 附件或自签分发）：
+
+```bash
+bash mobile/scripts/build-ios-ipa.sh
+# 产物：mobile/ios/build/CommonGain-iOS-v<版本>-unsigned.ipa（arm64 / iPhoneOS SDK，未签名）
+```
+
+脚本做的是：`swiftc -target arm64-apple-ios15.0` 编译两个 Swift 文件 → `actool` 编译图标 → 拷入 `www/` 与 `Info.plist`（替换 Xcode 变量、合入图标键、补 `CFBundleSupportedPlatforms`/`MinimumOSVersion`）→ 打包 `Payload/CommonGain.app` 为 `.ipa`。未签名 IPA 不能直接装到未越狱设备，需自签工具重签或改用 Xcode 选择 Team 运行。
 
 > 本机校验说明：当前环境 Xcode 15.2 未安装 iOS 模拟器运行时 / iOS 平台组件，`xcodebuild` 无法找到 destination；已通过 `swiftc -typecheck`（iphoneos/iphonesimulator）与直接编译打包模拟器 `.app`（含 `actool` 编译图标、ad-hoc 签名、`codesign --verify` 通过）验证源码与资源可构建。安装 Xcode 的 iOS 平台组件后即可用上面命令直接产出 `.app`。
 
