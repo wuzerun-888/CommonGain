@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="960" viewBox="0 0 1200 960" role="img" aria-labelledby="ownTitle ownDesc">
+  <title id="ownTitle">共盈计划核心理念与系统架构：使用者即所有者</title>
+  <desc id="ownDesc">共盈计划的核心理念：使用者即所有者——每一位实名使用者与共建者各有一份等额成员资格（不可交易、不承诺收益）；规则由成员一人一票共同决定；来自当期真实收入的贡献分账，参与者 65%、发展基金 20%、运营成本 15%，其中当前基准 30% 按人头、70% 按贡献，任何人权重不超过 3%。理念落在技术载体上：一个 APP（生活 / 沟通 / 议事 / 透明账本）、im-gateway 在线服务（内容安全 + 交易闭环）、shared/engine 透明账本算法与 50 项测试。</desc>
+
+  <defs>
+    <linearGradient id="cgBrand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f7a5c"/>
+      <stop offset="1" stop-color="#2f9d74"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1f7a5c"/>
+    </marker>
+    <style>
+      text { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", sans-serif; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="960" fill="#f4f5f1"/>
+
+  <!-- 页眉 -->
+  <rect x="48" y="36" width="52" height="52" rx="14" fill="url(#cgBrand)"/>
+  <text x="74" y="72" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">共</text>
+  <text x="116" y="54" font-size="15" font-weight="700" fill="#1f7a5c" letter-spacing="0.6">共盈计划 CommonGain</text>
+  <text x="116" y="94" font-size="36" font-weight="700" fill="#16211c">核心理念：使用者即所有者</text>
+  <text x="116" y="124" font-size="16.5" fill="#55665d">全民共有的等额成员资格 · 规则由成员共同决定 · 按贡献分账而不是按份额分红</text>
+  <rect x="1012" y="42" width="140" height="32" rx="16" fill="#e2efe8"/>
+  <text x="1082" y="63" font-size="13.5" font-weight="700" fill="#1f7a5c" text-anchor="middle">理念 × 架构</text>
+
+  <!-- ===== 理念层 ===== -->
+  <text x="48" y="164" font-size="13.5" font-weight="700" fill="#6a7b72" letter-spacing="1.2">理念层 · 为什么做</text>
+
+  <!-- 卡片 1 谁拥有 -->
+  <rect x="48" y="176" width="352" height="304" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <circle cx="86" cy="212" r="13" fill="#1f7a5c"/>
+  <text x="86" y="217" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="110" y="218" font-size="20" font-weight="700" fill="#16211c">谁拥有</text>
+  <text x="72" y="262" font-size="28" font-weight="700" fill="#1f7a5c">使用者即所有者</text>
+  <text x="72" y="294" font-size="14.5" fill="#33443b">· 消费者不是“流量”，是共同所有者</text>
+  <text x="72" y="322" font-size="14.5" fill="#33443b">· 消费者 / 分享者 / 验证者 /</text>
+  <text x="72" y="346" font-size="14.5" fill="#33443b">  内容贡献者 / 开发者与共建者，</text>
+  <text x="72" y="370" font-size="14.5" fill="#33443b">  实名注册即得一份等额成员资格</text>
+  <text x="72" y="398" font-size="14.5" fill="#33443b">· 不靠出资、不靠购买、不靠拉人头</text>
+  <text x="72" y="426" font-size="14.5" fill="#33443b">· 一人一份、等额、不可转让交易</text>
+  <text x="72" y="456" font-size="13" fill="#6a7b72">身份与治理权第一天就给</text>
+
+  <!-- 卡片 2 怎么治理 -->
+  <rect x="424" y="176" width="352" height="304" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <circle cx="462" cy="212" r="13" fill="#1f7a5c"/>
+  <text x="462" y="217" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="486" y="218" font-size="20" font-weight="700" fill="#16211c">怎么治理</text>
+  <text x="448" y="262" font-size="28" font-weight="700" fill="#1f7a5c">一人一票 · 规则大家定</text>
+  <text x="448" y="294" font-size="14.5" fill="#33443b">· 投票定取舍：分配与规则，一人一票</text>
+  <text x="448" y="322" font-size="14.5" fill="#33443b">· 证据定事实：改参数先出可复算报告</text>
+  <text x="448" y="350" font-size="14.5" fill="#33443b">· 记分定发言权：准的人多被咨询，</text>
+  <text x="448" y="374" font-size="14.5" fill="#33443b">  不多得一票</text>
+  <text x="448" y="402" font-size="14.5" fill="#33443b">· 比例不是写死的：阶梯调整须经共识</text>
+  <text x="448" y="430" font-size="14.5" fill="#33443b">· 议员、创始团队与普通成员同权</text>
+  <text x="448" y="456" font-size="13" fill="#6a7b72">议事提案 · 评论 · 少数派异议 · 可逆试点</text>
+
+  <!-- 卡片 3 怎么分 -->
+  <rect x="800" y="176" width="352" height="304" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <circle cx="838" cy="212" r="13" fill="#1f7a5c"/>
+  <text x="838" y="217" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="862" y="218" font-size="20" font-weight="700" fill="#16211c">怎么分</text>
+  <text x="824" y="262" font-size="24" font-weight="700" fill="#1f7a5c">贡献分账，不是按份额分红</text>
+  <text x="824" y="294" font-size="14.5" fill="#33443b">· 只分当期真实收入（当前基准）：</text>
+  <text x="824" y="322" font-size="14.5" fill="#33443b">  参与者 65% · 发展基金 20% · 运营 15%</text>
+  <text x="824" y="350" font-size="14.5" fill="#33443b">· 65% 里：30% 按人头* + 70% 按贡献*</text>
+  <text x="824" y="378" font-size="14.5" fill="#33443b">· 任何人（含创始团队）权重 ≤ 3%，</text>
+  <text x="824" y="402" font-size="14.5" fill="#33443b">  超出部分重分</text>
+  <text x="824" y="430" font-size="14.5" fill="#33443b">· 不是按份额分配：收入可能为零</text>
+  <text x="824" y="456" font-size="13" fill="#6a7b72">* 地板随阶段上调：25% → 30% → 32–40%</text>
+
+  <!-- 不是什么（红线） -->
+  <rect x="48" y="500" width="1104" height="62" rx="14" fill="#fdf3ef" stroke="#f2d3c8" stroke-width="1.5"/>
+  <text x="72" y="527" font-size="14" font-weight="700" fill="#b4442a">不是什么（红线）</text>
+  <text x="72" y="549" font-size="13.5" fill="#7a4a3a">不是股票、股份、证券或出资凭证 · 不可转让 / 不可交易 / 不可提现 · 不承诺收益或股息 · 不发币 · 不设资金池 · 不做多级分销 · 所有人（含创始团队）同权</text>
+
+  <!-- 理念 → 架构 箭头 -->
+  <line x1="600" y1="570" x2="600" y2="606" stroke="#1f7a5c" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="616" y="570" width="330" height="26" rx="13" fill="#ffffff" stroke="#dce6e0" stroke-width="1.2"/>
+  <text x="630" y="588" font-size="13" fill="#1f7a5c">理念落进代码、测试与公开文档 →</text>
+
+  <!-- ===== 架构层 ===== -->
+  <text x="48" y="634" font-size="13.5" font-weight="700" fill="#6a7b72" letter-spacing="1.2">架构层 · 怎么承载（开源 AGPL-3.0 · 可复核：shared/engine 含 50 项测试）</text>
+
+  <!-- 载体 1 -->
+  <rect x="48" y="648" width="352" height="228" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <rect x="72" y="668" width="96" height="28" rx="14" fill="#e2efe8"/>
+  <text x="120" y="687" font-size="13" font-weight="700" fill="#1f7a5c" text-anchor="middle">一个 APP</text>
+  <text x="72" y="726" font-size="19" font-weight="700" fill="#16211c">统一入口 · 四个模块</text>
+  <text x="72" y="756" font-size="14" fill="#33443b">生活（电商生态）· 沟通（信息生态）</text>
+  <text x="72" y="782" font-size="14" fill="#33443b">议事（一人一票治理）· 透明账本</text>
+  <text x="72" y="808" font-size="14" fill="#33443b">共用一份身份与贡献记录</text>
+  <text x="72" y="834" font-size="14" fill="#33443b">离线演示 / PWA / 移动外壳</text>
+  <text x="72" y="858" font-size="13" fill="#6a7b72">apps/commongain · mobile/</text>
+
+  <!-- 载体 2 -->
+  <rect x="424" y="648" width="352" height="228" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <rect x="448" y="668" width="118" height="28" rx="14" fill="#e2efe8"/>
+  <text x="507" y="687" font-size="13" font-weight="700" fill="#1f7a5c" text-anchor="middle">im-gateway</text>
+  <text x="448" y="726" font-size="19" font-weight="700" fill="#16211c">在线服务 · 一台服务器跑起来</text>
+  <text x="448" y="756" font-size="14" fill="#33443b">SQLite 持久化 · 手机验证码登录</text>
+  <text x="448" y="782" font-size="14" fill="#33443b">好友 / 私聊 / 群聊 / 接龙 / 投票 / SSE</text>
+  <text x="448" y="808" font-size="14" fill="#33443b">内容安全：敏感词 · 拉黑 · 举报 · 审核后台</text>
+  <text x="448" y="834" font-size="14" fill="#33443b">交易闭环：商家入驻 · 商品 · 订单 · 支付</text>
+  <text x="448" y="858" font-size="13" fill="#6a7b72">services/im-gateway · /admin.html</text>
+
+  <!-- 载体 3 -->
+  <rect x="800" y="648" width="352" height="228" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <rect x="824" y="668" width="132" height="28" rx="14" fill="#e2efe8"/>
+  <text x="890" y="687" font-size="13" font-weight="700" fill="#1f7a5c" text-anchor="middle">shared/engine</text>
+  <text x="824" y="726" font-size="19" font-weight="700" fill="#16211c">透明账本 · 规则可自己算一遍</text>
+  <text x="824" y="756" font-size="14" fill="#33443b">贡献计量 · 账本 · 身份 · 税务 · 阶梯</text>
+  <text x="824" y="782" font-size="14" fill="#33443b">65/20/15 拆分 · 30% 人头 + 70% 贡献</text>
+  <text x="824" y="808" font-size="14" fill="#33443b">单人权重 ≤ 3% · 税前/代扣/税后留痕</text>
+  <text x="824" y="834" font-size="14" fill="#33443b">每一笔都能复算、能审计</text>
+  <text x="824" y="858" font-size="13" fill="#6a7b72">50 项测试 · 参数调整须出公平性报告</text>
+
+  <!-- 页脚 -->
+  <text x="48" y="912" font-size="13" fill="#6a7b72">共盈计划 CommonGain · 开源工程原型 · github.com/wuzerun-888/CommonGain · AGPL-3.0-or-later</text>
+  <text x="48" y="936" font-size="13" fill="#6a7b72">对外统一口径为「贡献分账」：所有金额均为预演（税前），不构成投资、证券或收益承诺；未上线、不募资、不提供金融服务。</text>
+</svg>
