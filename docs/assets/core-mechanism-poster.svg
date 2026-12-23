@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="768" viewBox="0 0 1200 768" role="img" aria-labelledby="posterTitle posterDesc">
   <title id="posterTitle">共盈计划一图看懂：先做大蛋糕，再把分配摊开来讲</title>
-  <desc id="posterDesc">三步看懂共盈计划：一是做大蛋糕，一个 APP 两大生态；二是算清每一笔，真实收入 65% 分给参与者，其中 30% 按人头均分、70% 按贡献，单人权重不超过 3%；三是规则大家定，实名参与每人一份社员股，一人一票，投票定取舍、证据定事实、记分定发言权。</desc>
+  <desc id="posterDesc">三步看懂共盈计划：一是做大蛋糕，一个 APP 两大生态；二是算清每一笔，真实收入 65% 分给参与者，当前基准 30% 按人头、70% 按贡献，单人权重不超过 3%，比例不是写死的：地板随阶段按里程碑阶梯上调（创业期 25% → 基准 30% → 成熟 32–40%，共识可改）；三是规则大家定，实名参与每人一份社员股，一人一票，投票定取舍、证据定事实、记分定发言权。</desc>
 
   <defs>
     <linearGradient id="cgBrand" x1="0" y1="0" x2="1" y2="1">
@@ -46,26 +46,28 @@
   <text x="490" y="200" font-size="20" font-weight="700" fill="#16211c">算清每一笔</text>
   <text x="452" y="230" font-size="13.5" fill="#6a7b72">只分真实收入，账目可以自己重算</text>
 
-  <text x="452" y="264" font-size="16" font-weight="700" fill="#16211c">参与者分账 65%</text>
-  <rect x="452" y="274" width="296" height="12" rx="6" fill="#e8efea"/>
-  <rect x="452" y="274" width="192" height="12" rx="6" fill="#1f7a5c"/>
+  <text x="452" y="258" font-size="16" font-weight="700" fill="#16211c">参与者分账 65%</text>
+  <rect x="452" y="266" width="296" height="12" rx="6" fill="#e8efea"/>
+  <rect x="452" y="266" width="192" height="12" rx="6" fill="#1f7a5c"/>
 
-  <text x="452" y="312" font-size="14" fill="#33443b">发展基金 20%</text>
-  <rect x="452" y="322" width="296" height="12" rx="6" fill="#e8efea"/>
-  <rect x="452" y="322" width="59" height="12" rx="6" fill="#5aa88a"/>
+  <text x="452" y="301" font-size="14" fill="#33443b">发展基金 20%</text>
+  <rect x="452" y="309" width="296" height="12" rx="6" fill="#e8efea"/>
+  <rect x="452" y="309" width="59" height="12" rx="6" fill="#5aa88a"/>
 
-  <text x="452" y="360" font-size="14" fill="#33443b">运营成本 15%</text>
-  <rect x="452" y="370" width="296" height="12" rx="6" fill="#e8efea"/>
-  <rect x="452" y="370" width="44" height="12" rx="6" fill="#9ec9b5"/>
+  <text x="452" y="344" font-size="14" fill="#33443b">运营成本 15%</text>
+  <rect x="452" y="352" width="296" height="12" rx="6" fill="#e8efea"/>
+  <rect x="452" y="352" width="44" height="12" rx="6" fill="#9ec9b5"/>
 
-  <line x1="452" y1="400" x2="748" y2="400" stroke="#e4ece7" stroke-width="1.5"/>
+  <line x1="452" y1="375" x2="748" y2="375" stroke="#e4ece7" stroke-width="1.5"/>
 
-  <text x="452" y="424" font-size="14" font-weight="700" fill="#1f7a5c">这 65% 怎么分</text>
-  <rect x="452" y="434" width="140" height="34" rx="17" fill="#eef6f1" stroke="#cbe3d6" stroke-width="1.2"/>
-  <text x="522" y="456" font-size="14" font-weight="700" fill="#1f7a5c" text-anchor="middle">30% 按人头*</text>
-  <rect x="604" y="434" width="144" height="34" rx="17" fill="#eef6f1" stroke="#cbe3d6" stroke-width="1.2"/>
-  <text x="676" y="456" font-size="14" font-weight="700" fill="#1f7a5c" text-anchor="middle">70% 按贡献*</text>
-  <text x="452" y="492" font-size="12.5" fill="#6a7b72">任何人（含创始团队）权重 ≤ 3%，超出重分</text>
+  <text x="452" y="396" font-size="14" font-weight="700" fill="#1f7a5c">这 65% 怎么分（当前基准）</text>
+  <rect x="452" y="405" width="140" height="32" rx="16" fill="#eef6f1" stroke="#cbe3d6" stroke-width="1.2"/>
+  <text x="522" y="426" font-size="14" font-weight="700" fill="#1f7a5c" text-anchor="middle">30% 按人头*</text>
+  <rect x="604" y="405" width="144" height="32" rx="16" fill="#eef6f1" stroke="#cbe3d6" stroke-width="1.2"/>
+  <text x="676" y="426" font-size="14" font-weight="700" fill="#1f7a5c" text-anchor="middle">70% 按贡献*</text>
+  <text x="452" y="457" font-size="12.5" fill="#6a7b72">任何人（含创始团队）权重 ≤ 3%，超出重分</text>
+  <text x="452" y="479" font-size="12.5" font-weight="700" fill="#1f7a5c">比例不是写死的：随阶段按里程碑阶梯上调</text>
+  <text x="452" y="497" font-size="11.5" fill="#6a7b72">创业期 25% → 30% → 成熟 32–40%（共识可改）</text>
 
   <!-- 卡片 3 -->
   <rect x="800" y="156" width="352" height="352" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
@@ -106,6 +108,6 @@
   <text x="812" y="648" font-size="13.5" fill="#c7d5cc">依法代扣，税款不进平台账户</text>
 
   <!-- 脚注 -->
-  <text x="600" y="712" font-size="13" fill="#5b6b63" text-anchor="middle">* 保底池与分账比例均为当期可分配收入的计提比例，不是保本承诺 · 对外统一口径为「贡献分账」</text>
-  <text x="600" y="736" font-size="13" fill="#5b6b63" text-anchor="middle">开源工程原型 · github.com/wuzerun-888/CommonGain · AGPL-3.0 · 未上线 · 不募资 · 不提供金融服务</text>
+  <text x="600" y="706" font-size="12.5" fill="#5b6b63" text-anchor="middle">* 比例不是写死的：地板随阶段阶梯自动调整、经共识可改（当前上限 40%）；均为当期可分配收入的计提比例，不是保本承诺</text>
+  <text x="600" y="730" font-size="12.5" fill="#5b6b63" text-anchor="middle">对外统一口径为「贡献分账」· 开源工程原型 · github.com/wuzerun-888/CommonGain · AGPL-3.0 · 未上线 · 不募资 · 不提供金融服务</text>
 </svg>
