@@ -29,6 +29,9 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 
 移动端原生外壳（v0.1.0，离线原型，未上架）：Android 与 iOS 工程在 [mobile/](mobile/README.md)，打包同一套统一 APP 网页资产，不申请网络权限，构建与限制见该目录说明。
 
+- **直接下载 Android 测试包（APK）**：[CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk)（Android 7.0+，debug 签名、仅限内部测试，卸载即清空本地数据；版本记录见 [Releases](https://github.com/wuzerun-888/CommonGain/releases)）
+- iOS 端暂只提供源码，需用 Xcode 自行签名运行（见 [mobile/README.md](mobile/README.md)）
+
 统一入口页：[apps/index.html](apps/index.html)。所有原型里的金额均为**预演（税前）**，种子数据为虚构演示数据，不涉及任何真实支付或资金。
 
 分配算法的权威实现在 `shared/engine/`（贡献计量、账本、身份、税务、参数阶梯），带 50 项测试：`node shared/engine/test/engine.test.js`，可自行复现。

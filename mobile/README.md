@@ -3,6 +3,8 @@
 > 版本 v0.1.0 ｜ 状态：本地构建验证通过的原型外壳，未上架、未签名发布
 > 目标：把 `apps/commongain` 的统一共盈 APP 装进 Android 与 iOS 原生应用，离线可用、零第三方运行时依赖。
 
+**直接下载 Android 测试包**：[CommonGain-v0.1.0-debug.apk](https://github.com/wuzerun-888/CommonGain/releases/download/v0.1.0/CommonGain-v0.1.0-debug.apk)（Android 7.0+，debug 签名，仅限内部测试；全部版本见 [Releases](https://github.com/wuzerun-888/CommonGain/releases)）。iOS 暂无预编译包，按本文件自行用 Xcode 签名构建。
+
 ---
 
 ## 1. 做了什么
