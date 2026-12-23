@@ -153,6 +153,7 @@ s.click({ 'data-action': 'nav', 'data-page': 'home' });
 check('模块卡标题使用短名', !home.includes('共盈生活') && !home.includes('共盈沟通') && !home.includes('共盈议事') && home.includes('电商生态'));
 check('首页无 undefined/NaN', !home.includes('undefined') && !home.includes('NaN'));
 check('首页含成员资格与合规脚注', home.includes('等额成员资格') && home.includes('CG-000421') && home.includes('预演（税前）'));
+check('首页首屏有「我是所有者」理念卡（一人一份 / 一人一票 / 按贡献分 + 红线）', home.includes('我是所有者') && home.includes('一人一份') && home.includes('一人一票') && home.includes('按贡献分') && home.includes('不是股票、证券或出资凭证') && home.includes('data-page="council"'));
 check('底部导航 5 项', ['首页', '生活', '沟通', '议事', '我的'].every((t) => home.includes('>' + t + '<')));
 check('状态持久化到 cg_app_state', !!s.store.cg_app_state);
 

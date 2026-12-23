@@ -1217,6 +1217,16 @@ function buildBackup() {
           '<div><b>' + voting + '</b><span>表决中提案</span></div>' +
         '</div>' +
       '</section>' +
+      '<section class="card block owner-card">' +
+        '<div class="owner-head"><h2 class="block-title">我是所有者</h2><span class="muted small">使用者即所有者</span></div>' +
+        '<div class="owner-grid">' +
+          '<div><b>一人一份</b><span>实名即得等额成员资格，不靠出资、购买或拉人头</span></div>' +
+          '<div><b>一人一票</b><span>规则由成员共同决定，分配参数不是写死的</span></div>' +
+          '<div><b>按贡献分</b><span>只分当期真实收入 65 / 20 / 15，任何人权重 ≤ 3%</span></div>' +
+        '</div>' +
+        '<p class="muted small">不是什么：不是股票、证券或出资凭证 · 不可转让、不可交易、不可提现 · 不承诺收益 · 平台不设资金池</p>' +
+        '<div class="btn-row"><button class="btn btn-primary btn-sm" data-action="nav" data-page="council">去投一票 →</button><button class="btn btn-ghost btn-sm" data-action="open-ledger">把账本自己算一遍 →</button></div>' +
+      '</section>' +
       '<div class="section-head"><h2>四大模块</h2><span>一个账户累计贡献</span></div>' +
       '<div class="mod-grid">' +
         moduleCard('life', '电商生态', '生活', '身边小店的真实体验与有用验证；连接在线服务后可进入「共盈集市」看商品、下单（当前为测试支付通道或持牌网关接入）。', state.life.experiences.length + ' 条体验', 'nav', '进入') +

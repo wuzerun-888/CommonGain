@@ -4,21 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f4f5f1">
-<title>共盈计划 CommonGain · 场景原型入口</title>
+<title>共盈计划 CommonGain · 使用者即所有者</title>
 <style>
-  :root{color-scheme:light;--bg:#f4f5f1;--card:#fff;--ink:#1c2420;--ink2:#55625b;--ink3:#8a968f;--line:#e6e9e3;--green:#1f7a5c;--green-dark:#165a44;--soft:#e6f2ec;--orange:#e0672f;--orange-soft:#fdf0e8}
+  :root{color-scheme:light;--bg:#f4f5f1;--card:#fff;--ink:#1c2420;--ink2:#55625b;--ink3:#8a968f;--line:#e6e9e3;--green:#1f7a5c;--green-dark:#165a44;--soft:#e6f2ec;--orange:#b4442a;--orange-soft:#fdf3ef;--orange-line:#f2d3c8}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.65;-webkit-font-smoothing:antialiased}
   a{color:inherit}
-  .wrap{width:min(980px,calc(100% - 40px));margin:0 auto;padding:44px 0 40px}
-  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:46px}
+  .wrap{width:min(980px,calc(100% - 40px));margin:0 auto;padding:40px 0 40px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:34px}
   .brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-size:16px;font-weight:800}
   .mark{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--green);color:#fff;font-size:17px}
   .header-note{font-size:12px;color:var(--ink3)}
-  .hero{max-width:680px;margin-bottom:38px}
+  .hero{max-width:760px;margin-bottom:26px}
   .eyebrow{margin:0 0 10px;color:var(--green);font-size:11.5px;font-weight:800;letter-spacing:.14em}
-  h1{margin:0;font-size:clamp(30px,5.4vw,44px);line-height:1.2;letter-spacing:-.03em;font-weight:800}
-  .hero p{margin:16px 0 0;color:var(--ink2);font-size:15px}
+  h1{margin:0;font-size:clamp(36px,7vw,60px);line-height:1.12;letter-spacing:-.035em;font-weight:800}
+  .hero .lead{margin:16px 0 0;color:var(--ink);font-size:clamp(16px,2.3vw,20px);font-weight:700}
+  .hero .sub{margin:8px 0 0;color:var(--ink2);font-size:14.5px}
+  .pillars{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+  .pillar{padding:20px 20px 18px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+  .pillar .k{display:inline-block;margin-bottom:8px;padding:2px 9px;border-radius:20px;background:var(--soft);color:var(--green-dark);font-size:11px;font-weight:800}
+  .pillar h2{margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em;color:var(--green-dark)}
+  .pillar p{margin:8px 0 0;color:var(--ink2);font-size:13.5px}
+  .redline{margin-bottom:20px;padding:13px 16px;border:1px solid var(--orange-line);border-radius:14px;background:var(--orange-soft);color:#7a4a3a;font-size:12.5px}
+  .redline strong{color:var(--orange)}
+  .compare{width:100%;border-collapse:collapse;margin-bottom:22px;font-size:13px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .compare th,.compare td{padding:10px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  .compare tr:last-child td{border-bottom:0}
+  .compare th{font-size:12px;color:var(--ink3);font-weight:700;background:#fafbf9}
+  .compare td:first-child{color:var(--ink3);white-space:nowrap;width:96px}
+  .compare td:nth-child(2){color:var(--ink2)}
+  .compare td:nth-child(3){color:var(--green-dark);font-weight:700}
+  .quick{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:26px}
+  .quick a{display:inline-block;padding:9px 15px;border-radius:12px;border:1px solid #bcdccd;background:var(--card);color:var(--green-dark);text-decoration:none;font-size:13px;font-weight:700}
+  .quick a.primary{background:var(--green);border-color:var(--green);color:#fff}
   .featured{display:block;margin-bottom:26px;padding:24px;border-radius:20px;background:linear-gradient(140deg,#1f7a5c,#2a8f6d 55%,#3aa57e);color:#fff;text-decoration:none;box-shadow:0 14px 30px rgba(22,90,68,.22);transition:transform .16s}
   .featured:hover{transform:translateY(-2px)}
   .featured-tag{display:inline-block;margin-bottom:10px;padding:3px 10px;border-radius:20px;background:rgba(255,255,255,.16);font-size:11px;font-weight:700}
@@ -37,27 +55,67 @@
   .principle strong{color:var(--green-dark)}
   .notes{margin:0;padding:0 0 0 18px;color:var(--ink2);font-size:12.5px;line-height:1.95}
   footer{margin-top:26px;padding-top:16px;border-top:1px solid var(--line);color:var(--ink3);font-size:11px;line-height:1.8}
-  @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
-  @media(max-width:760px){.wrap{width:min(100% - 28px,560px);padding-top:26px}header{margin-bottom:34px}.header-note{display:none}.grid{grid-template-columns:1fr}.card{min-height:auto}}
+  @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.pillars{grid-template-columns:1fr}}
+  @media(max-width:760px){.wrap{width:min(100% - 28px,560px);padding-top:26px}header{margin-bottom:26px}.header-note{display:none}.grid{grid-template-columns:1fr}.card{min-height:auto}.compare td:first-child{width:72px}}
 </style>
 </head>
 <body>
 <main class="wrap">
   <header>
     <span class="brand"><span class="mark">共</span><span>共盈计划 CommonGain</span></span>
-    <span class="header-note">早期构建阶段 · 场景原型</span>
+    <span class="header-note">开源分配机制工程原型 · 早期构建阶段</span>
   </header>
 
   <section class="hero">
-    <p class="eyebrow">COMMONGAIN · OPEN PROTOTYPES</p>
-    <h1>从一件小事开始，<br>把贡献和规则摊开来讲。</h1>
-    <p>下面四个场景原型都是纯前端页面：不需要安装、不需要登录、不连后端，数据只保存在你自己的浏览器里。打开任意一个即可体验，看完欢迎去仓库 Issue 里挑错。</p>
+    <p class="eyebrow">使用者即所有者 · 一人一票 · 按贡献分账</p>
+    <h1>你用它，<br>它就是你的。</h1>
+    <p class="lead">平台不属于出资人，也不属于创始团队，而属于每一个真实使用它的人。</p>
+    <p class="sub">不出资 · 不能买卖 · 一人一票 · 只分当期真实收入；不针对任何具体平台，只是另建一套把规则和分配摊开来讲的生态。</p>
+  </section>
+
+  <section class="pillars" aria-label="三条核心规则">
+    <div class="pillar">
+      <span class="k">谁拥有</span>
+      <h2>一人一份</h2>
+      <p>消费者、分享者、验证者、内容贡献者与共建者，实名注册即得一份等额成员资格；不靠出资、不靠购买、不靠拉人头。</p>
+    </div>
+    <div class="pillar">
+      <span class="k">谁定规则</span>
+      <h2>一人一票</h2>
+      <p>投票定取舍、证据定事实、记分定发言权；分配比例不是写死的，调整须先出可复算报告并经成员共识。</p>
+    </div>
+    <div class="pillar">
+      <span class="k">怎么分</span>
+      <h2>按贡献分</h2>
+      <p>只分当期真实收入：参与者 65% / 发展基金 20% / 运营成本 15%；65% 里当前基准 30% 按人头 + 70% 按贡献，任何人（含创始团队）权重 ≤ 3%。</p>
+    </div>
+  </section>
+
+  <section class="redline" aria-label="边界与红线">
+    <strong>不是什么（红线）：</strong>不是股票、证券或出资凭证 · 不可转让、不可交易、不可提现 · 不承诺收益 · 不设资金池、不接受投资或捐赠 · 不做多级分销 · 所有人（含创始团队）同权。
+  </section>
+
+  <table class="compare" aria-label="常见平台与共盈的对比">
+    <thead><tr><th></th><th>常见平台</th><th>共盈</th></tr></thead>
+    <tbody>
+      <tr><td>你是谁</td><td>用户、流量</td><td>共同所有者（一份等额成员资格）</td></tr>
+      <tr><td>规则谁定</td><td>平台与出资人</td><td>成员一人一票</td></tr>
+      <tr><td>收入怎么分</td><td>不公开，少数人决定</td><td>当期真实收入按公开规则分账，可自己复算</td></tr>
+      <tr><td>你的贡献</td><td>留在平台</td><td>按身份记在你名下，可导出备份</td></tr>
+    </tbody>
+  </table>
+
+  <section class="quick" aria-label="30 秒看懂">
+    <a class="primary" href="commongain/index.html">打开统一 APP · 30 秒体验 →</a>
+    <a href="commongain-council/index.html">去投一票 →</a>
+    <a href="commongain-ledger/index.html">把账本自己算一遍 →</a>
+    <a href="commongain-chat/index.html">看大家怎么商量 →</a>
   </section>
 
   <a class="featured" href="commongain/index.html">
     <span class="featured-tag">统一 APP · 一个入口</span>
     <h2>共盈 · 一个 APP</h2>
-    <p>电商生态 + 信息生态：生活、沟通、议事、透明账本聚合在同一个入口，同一个账户累计贡献、一份等额成员资格。支持添加到手机主屏幕。</p>
+    <p>电商生态 + 信息生态：生活、沟通、议事、透明账本聚合在同一个入口，同一个账户累计贡献、一份等额成员资格；连接自建在线服务后还可登录、群聊、逛共盈集市并下单。支持添加到手机主屏幕。</p>
     <span class="featured-action">打开统一 APP →</span>
   </a>
 
@@ -94,7 +152,8 @@
   </section>
 
   <ul class="notes">
-    <li>四个原型互相独立，各自的数据分开保存；在「我的」里可以一键重置演示数据。</li>
+    <li>本页所有入口都是纯前端页面：不需要安装、不需要登录、不连后端，数据只保存在你自己的浏览器里；页面里的按钮可点、可交互，欢迎边看边试。</li>
+    <li>四个场景原型互相独立，各自的数据分开保存；在「我的」里可以一键重置演示数据。</li>
     <li>想看规则与边界：进入任意原型里的「规则」页；想参与讨论或挑错：去仓库的 Issue 区。</li>
     <li>工程约定与目录结构见仓库 <code>docs/architecture/应用架构.md</code>，贡献方式见 <code>CONTRIBUTING.md</code>。</li>
   </ul>
