@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>共盈 · 审核后台（人工）</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e1d8; --brand:#2f6f4f; --warn:#b45309; --bad:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#1f3d2e; color:#fff; padding:14px 20px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; flex:1; }
+  header input { padding:6px 10px; border-radius:6px; border:1px solid #ffffff55; background:#ffffff18; color:#fff; width:220px; }
+  header input::placeholder { color:#ffffff99; }
+  main { max-width:1080px; margin:18px auto; padding:0 16px 40px; }
+  nav.tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  nav.tabs button { border:1px solid var(--line); background:#fff; padding:7px 14px; border-radius:999px; cursor:pointer; }
+  nav.tabs button.on { background:var(--brand); color:#fff; border-color:var(--brand); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-bottom:14px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat b { display:block; font-size:20px; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
+  .item h3 { margin:0 0 4px; font-size:14px; }
+  .meta { color:var(--muted); font-size:12px; margin-bottom:6px; }
+  .snap { background:#f3f1ea; border-radius:8px; padding:8px 10px; font-size:13px; white-space:pre-wrap; word-break:break-word; margin:6px 0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .row input { flex:1; min-width:160px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; }
+  button.act { border:0; border-radius:6px; padding:6px 12px; cursor:pointer; background:var(--brand); color:#fff; }
+  button.act.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  button.act.bad { background:var(--bad); }
+  .empty { color:var(--muted); padding:20px; text-align:center; background:var(--card); border:1px dashed var(--line); border-radius:10px; }
+  pre { background:#1f2937; color:#e5e7eb; padding:12px; border-radius:10px; overflow:auto; font-size:12px; max-height:300px; }
+  .bar { display:flex; gap:8px; align-items:center; margin-bottom:10px; }
+  .bar select { padding:6px 8px; border-radius:6px; border:1px solid var(--line); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; background:#e8f0ec; color:var(--brand); }
+  .pill.warn { background:#fef3c7; color:var(--warn); } .pill.bad { background:#fee2e2; color:var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>共盈 · 审核后台（人工查看与处置）</h1>
+  <input id="token" type="password" placeholder="管理员口令（CG_ADMIN_TOKEN）" autocomplete="off">
+  <button class="act ghost" id="save-token">保存并刷新</button>
+  <button class="act ghost" id="logout">退出</button>
+</header>
+<main>
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="on">概览</button>
+    <button data-tab="reports">举报</button>
+    <button data-tab="merchants">商家入驻</button>
+    <button data-tab="orders">订单</button>
+    <button data-tab="audit">审计日志</button>
+  </nav>
+  <div id="view"><div class="empty">请输入管理员口令后点「保存并刷新」。</div></div>
+</main>
+<script>
+(function () {
+  var TOKEN_KEY = 'cg_admin_token';
+  var tab = 'overview';
+  var view = document.getElementById('view');
+  var tokenInput = document.getElementById('token');
+  tokenInput.value = sessionStorage.getItem(TOKEN_KEY) || '';
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function yuan(c) { return '¥' + (Number(c || 0) / 100).toFixed(2); }
+  function when(ts) { return ts ? new Date(ts).toLocaleString() : '—'; }
+  function token() { return tokenInput.value.trim(); }
+
+  function api(method, path, body) {
+    return fetch(path, {
+      method: method,
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token() },
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); });
+  }
+
+  var STATUS = { pending: '待处理', resolved: '已处理', dismissed: '已驳回', pending_payment: '待支付', paid: '已支付', shipped: '已发货', completed: '已完成', cancelled: '已取消', refunded: '已退款', pending_: '待审核', approved: '已通过', rejected: '已驳回' };
+  function pill(s) { var cls = (s === 'pending' || s === 'pending_payment') ? 'warn' : (s === 'rejected' || s === 'cancelled' || s === 'refunded' ? 'bad' : ''); return '<span class="pill ' + cls + '">' + esc(STATUS[s] || s) + '</span>'; }
+
+  function renderOverview(d) {
+    var html = '<div class="cards">' +
+      stat(d.reportsPending, '待处理举报') + stat(d.reportsTotal, '举报总数') +
+      stat(d.merchantsPending, '待审核商家') + stat(d.merchantsApproved, '已通过商家') +
+      stat(d.ordersTotal, '订单总数') + stat(d.paidOrders, '已支付订单') +
+      stat(d.pendingShip, '待发货') + stat(yuan(d.gmvCents), '成交额（含测试通道）') + '</div>';
+    html += '<div class="item"><h3>当前敏感词库（' + (d.sensitiveWords || []).length + ' 个）</h3><div class="snap">' + esc((d.sensitiveWords || []).join('、')) + '</div>' +
+      '<div class="meta">敏感词在服务端保存时直接拦截（消息、群公告、商品、商家入驻、订单备注）；可用环境变量 CG_SENSITIVE_WORDS 追加。支付通道：' + esc(d.payProvider || '—') + '</div></div>';
+    return html;
+  }
+  function stat(v, label) { return '<div class="stat"><b>' + esc(v) + '</b><span>' + esc(label) + '</span></div>'; }
+
+  function renderReports(list) {
+    if (!list.length) return '<div class="empty">暂无举报。</div>';
+    return list.map(function (r) {
+      var s = r.snapshot || {};
+      var target = r.targetType === 'message' ? ('消息 · ' + (s.fromName || s.from) + '：' + (s.text || s.title || s.question || '[非文本]')) :
+        r.targetType === 'user' ? ('用户 · ' + (s.name || r.targetId)) :
+        r.targetType === 'product' ? ('商品 · ' + (s.name || '') + ' · ' + yuan(s.priceCents)) : ('体验 · ' + (s.text || r.targetId));
+      var actions = r.status === 'pending' ? ('<div class="row"><input data-note="' + esc(r.reportId) + '" placeholder="处置说明（可选）">' +
+        (r.targetType === 'message' ? '<button class="act bad" data-resolve="' + esc(r.reportId) + '" data-remove="1">处理并下架消息</button>' : '') +
+        '<button class="act" data-resolve="' + esc(r.reportId) + '">标记已处理</button><button class="act ghost" data-dismiss="' + esc(r.reportId) + '">驳回</button></div>') :
+        '<div class="meta">处置：' + esc(STATUS[r.status] || r.status) + ' · ' + when(r.handledAt) + (r.note ? ' · ' + esc(r.note) : '') + '</div>';
+      return '<div class="item"><h3>举报 #' + esc(r.reportId) + ' · ' + esc(r.reason) + ' ' + pill(r.status) + '</h3>' +
+        '<div class="meta">举报人：' + esc(r.reporterName || r.reporterId) + ' · ' + when(r.createdAt) + ' · 类型：' + esc(r.targetType) + '</div>' +
+        '<div class="snap">' + esc(target) + (r.detail ? '\n补充说明：' + esc(r.detail) : '') + '</div>' + actions + '</div>';
+    }).join('');
+  }
+
+  function renderMerchants(list) {
+    if (!list.length) return '<div class="empty">暂无商家入驻申请。</div>';
+    return list.map(function (m) {
+      var actions = m.status === 'pending' ? ('<div class="row"><input data-mreason="' + esc(m.merchantId) + '" placeholder="驳回理由（驳回时必填）">' +
+        '<button class="act" data-mreview="' + esc(m.merchantId) + '" data-status="approved">通过</button>' +
+        '<button class="act bad" data-mreview="' + esc(m.merchantId) + '" data-status="rejected">驳回</button></div>') :
+        '<div class="meta">审核：' + esc(STATUS[m.status] || m.status) + ' · ' + when(m.reviewedAt) + (m.reason ? ' · ' + esc(m.reason) : '') + '</div>';
+      return '<div class="item"><h3>' + esc(m.name) + ' · ' + esc(m.category) + ' ' + pill(m.status) + '</h3>' +
+        '<div class="meta">商家编号：' + esc(m.merchantId) + ' · 申请人：' + esc(m.ownerName || m.ownerId) + ' · 联系方式：' + esc(m.contact) + ' · ' + when(m.createdAt) + '</div>' +
+        '<div class="snap">' + esc(m.description || '（未填写介绍）') + (m.license ? '\n证照编号（仅登记未联网核验）：' + esc(m.license) : '') + '</div>' + actions + '</div>';
+    }).join('');
+  }
+
+  function renderOrders(list) {
+    if (!list.length) return '<div class="empty">暂无订单。</div>';
+    return list.map(function (o) {
+      var items = (o.items || []).map(function (it) { return it.name + ' × ' + it.qty + '（' + yuan(it.subtotalCents) + '）'; }).join('；');
+      return '<div class="item"><h3>订单 #' + esc(o.orderId) + ' · ' + yuan(o.totalCents) + ' ' + pill(o.status) + '</h3>' +
+        '<div class="meta">买家：' + esc(o.buyerName) + ' · 商家：' + esc(o.merchantName) + ' · ' + when(o.createdAt) + ' · 支付：' + esc(o.payment ? (o.payment.provider + ' / ' + o.payment.status) : '未发起') + '</div>' +
+        '<div class="snap">' + esc(items) + '\n收货：' + esc(o.contact && o.contact.name) + ' ' + esc(o.contact && o.contact.phone) + ' ' + esc(o.contact && o.contact.address) + (o.note ? '\n备注：' + esc(o.note) : '') + '</div></div>';
+    }).join('');
+  }
+
+  function renderAudit(list) {
+    if (!list.length) return '<div class="empty">暂无操作记录。</div>';
+    return list.map(function (a) { return '<div class="item"><h3>' + esc(a.action) + '</h3><div class="meta">' + when(a.at) + ' · 操作人：' + esc(a.by) + ' · 对象：' + esc(a.targetId) + '</div><div class="snap">' + esc(a.detail) + '</div></div>'; }).join('');
+  }
+
+  function load() {
+    if (!token()) { view.innerHTML = '<div class="empty">请输入管理员口令后点「保存并刷新」。</div>'; return; }
+    var p;
+    if (tab === 'overview') p = api('GET', '/v1/admin/overview').then(renderOverview);
+    else if (tab === 'reports') p = api('GET', '/v1/admin/reports').then(function (d) { return renderReports(d.reports || []); });
+    else if (tab === 'merchants') p = api('GET', '/v1/admin/merchants').then(function (d) { return renderMerchants(d.merchants || []); });
+    else if (tab === 'orders') p = api('GET', '/v1/admin/orders').then(function (d) { return renderOrders(d.orders || []); });
+    else p = api('GET', '/v1/admin/audit').then(function (d) { return renderAudit(d.audit || []); });
+    view.innerHTML = '<div class="empty">加载中…</div>';
+    p.then(function (html) { view.innerHTML = html; }).catch(function (e) {
+      view.innerHTML = '<div class="empty">' + esc(e.status === 401 || e.message.indexOf('口令') >= 0 || e.message.indexOf('管理员') >= 0 ? '口令不正确或未填写。' : e.message) + '</div>';
+    });
+  }
+
+  document.getElementById('tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-tab]'); if (!b) return;
+    [].forEach.call(this.querySelectorAll('button'), function (x) { x.classList.remove('on'); });
+    b.classList.add('on'); tab = b.getAttribute('data-tab'); load();
+  });
+  document.getElementById('save-token').addEventListener('click', function () { sessionStorage.setItem(TOKEN_KEY, token()); load(); });
+  document.getElementById('logout').addEventListener('click', function () { sessionStorage.removeItem(TOKEN_KEY); tokenInput.value = ''; view.innerHTML = '<div class="empty">已退出。</div>'; });
+
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var rid = b.getAttribute('data-resolve') || b.getAttribute('data-dismiss');
+    if (rid) {
+      var remove = b.getAttribute('data-remove') === '1';
+      var noteEl = view.querySelector('input[data-note="' + rid + '"]');
+      if (remove && !confirm('确认处理该举报并下架这条消息？下架后聊天双方都会看到"消息已被撤回"。')) return;
+      api('POST', '/v1/admin/reports/resolve', { reportId: rid, status: b.hasAttribute('data-dismiss') ? 'dismissed' : 'resolved', note: noteEl ? noteEl.value : '', removeMessage: remove })
+        .then(load).catch(function (err) { alert(err.message); });
+      return;
+    }
+    var mid = b.getAttribute('data-mreview');
+    if (mid) {
+      var status = b.getAttribute('data-status');
+      var rEl = view.querySelector('input[data-mreason="' + mid + '"]');
+      var reason = rEl ? rEl.value.trim() : '';
+      if (status === 'rejected' && !reason) { alert('驳回时请填写理由，方便申请人修改后重新提交。'); return; }
+      api('POST', '/v1/admin/merchants/review', { merchantId: mid, status: status, reason: reason })
+        .then(load).catch(function (err) { alert(err.message); });
+    }
+  });
+
+  if (token()) load();
+})();
+</script>
+</body>
+</html>

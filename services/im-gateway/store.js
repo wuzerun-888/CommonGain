@@ -26,7 +26,34 @@ function MemoryStore() {
   this.sms = new Map();        /* phone -> { codeHash, expiresAt, sentAt, attempts } */
   this.seq = 0;
   this.listeners = new Set();  /* fn(event) */
+  this.docs = new Map();       /* kind -> Map(id -> JSON string)：安全 / 交易域文档（见 domain.js） */
 }
+
+/* ---------- 通用文档表（拉黑 / 举报 / 商家 / 商品 / 订单 / 支付单 / 审计） ---------- */
+
+MemoryStore.prototype._docGet = function (kind, id) {
+  var m = this.docs.get(kind);
+  var raw = m && m.get(id);
+  return raw ? JSON.parse(raw) : null;
+};
+
+MemoryStore.prototype._docPut = function (kind, id, obj) {
+  if (!this.docs.has(kind)) this.docs.set(kind, new Map());
+  this.docs.get(kind).set(id, JSON.stringify(obj));
+  return obj;
+};
+
+MemoryStore.prototype._docDelete = function (kind, id) {
+  var m = this.docs.get(kind);
+  if (m) m.delete(id);
+};
+
+MemoryStore.prototype._docAll = function (kind) {
+  var m = this.docs.get(kind);
+  var out = [];
+  if (m) m.forEach(function (raw) { out.push(JSON.parse(raw)); });
+  return out;
+};
 
 MemoryStore.prototype.emit = function (event) {
   this.listeners.forEach(function (fn) { try { fn(event); } catch (e) { /* 忽略单个订阅者错误 */ } });
@@ -349,6 +376,20 @@ MemoryStore.prototype.markRead = function (userId, chatId, upToSeq) {
   return { chatId: chatId, readSeq: next };
 };
 
+/* 审核后台强制下架消息（不受 2 分钟撤回窗口限制） */
+MemoryStore.prototype.adminRemoveMessage = function (chatId, clientMsgId) {
+  var m = this.findMessageInChat(chatId, clientMsgId);
+  if (!m) return null;
+  m.recalled = true;
+  m.text = '';
+  m.image = null;
+  m.replyTo = null;
+  var c = this.chats.get(m.chatId);
+  if (c) c.updatedAt = Date.now();
+  this.emit({ event: 'message_recalled', seq: this.seq, chatId: m.chatId, message: m });
+  return m;
+};
+
 MemoryStore.prototype.subscribe = function (fn) {
   var self = this;
   this.listeners.add(fn);
@@ -356,6 +397,8 @@ MemoryStore.prototype.subscribe = function (fn) {
 };
 
 MemoryStore.prototype.close = function () { /* 内存存储无需关闭 */ };
+
+require('./domain').install(MemoryStore.prototype);
 
 module.exports = {
   MemoryStore: MemoryStore,

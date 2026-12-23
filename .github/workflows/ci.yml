@@ -29,5 +29,9 @@ jobs:
         run: node tests/online-client.test.js
       - name: 统一 APP 在线模式联调测试
         run: node tests/unified-online.test.js
+      - name: 内容安全与交易闭环（举报 / 拉黑 / 敏感词 / 审核后台 / 商家 / 商品 / 订单 / 支付）
+        run: node tests/safety-commerce.test.js
+      - name: 统一 APP 集市与安全中心联调测试
+        run: node tests/unified-market.test.js
       - name: 移动端原生外壳校验
         run: node tests/mobile.test.js

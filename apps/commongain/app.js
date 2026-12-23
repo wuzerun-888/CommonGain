@@ -64,6 +64,10 @@
 
   /* ---------- 状态 ---------- */
 
+  function defaultMarket() {
+    return { merchants: [], products: [], orders: [], sold: [], myMerchant: null, myProducts: [], blocks: [], reports: [], payments: {}, paymentInfo: null, loaded: false };
+  }
+
   function buildInitial() {
     var now = Date.now();
     var lifeExps = LIFE_SEED.experiences.map(function (e) {
@@ -147,7 +151,8 @@
         proposals: proposals, comments: comments, myVotes: {},
         activeParticipants: COUNCIL_SEED.activeParticipants || 0
       },
-      ledger: { gross: LEDGER_SEED.defaultGross || 50000, scenario: 'normal' }
+      ledger: { gross: LEDGER_SEED.defaultGross || 50000, scenario: 'normal' },
+      market: defaultMarket()
     };
   }
 
@@ -156,6 +161,8 @@
     if (saved && saved.life && saved.chat && saved.council && saved.ledger) {
       if (Array.isArray(saved.council.proposals)) saved.council.proposals.forEach(normalizeProposal);
       if (!saved.chat.names) saved.chat.names = {};
+      if (!saved.market) saved.market = defaultMarket();
+      else if (!saved.market.payments) saved.market.payments = {};
       votesByActor();
       return saved;
     }
@@ -542,7 +549,9 @@ var CLOUD_KEY = 'cloud';
       'option not found': '选项不存在',
       'unsupported action': '该操作不支持',
       'not found': '内容不存在',
-      'forbidden': '没有权限'
+      'forbidden': '没有权限',
+      'blocked': '你们之间存在拉黑关系',
+      'already applied': '你已有入驻申请在审核中或已通过'
     };
     return map[msg] || msg;
   }
@@ -819,8 +828,8 @@ var CLOUD_KEY = 'cloud';
     }).then(function () {
       cloudRebuildNames();
       save();
-      safeRender();
-    }).catch(function () { /* 断线时保留本机缓存 */ });
+      return cloudPullMarket();
+    }).then(function () { safeRender(); }).catch(function () { /* 断线时保留本机缓存 */ });
   }
 
   function cloudSubscribe() {
@@ -850,6 +859,190 @@ var CLOUD_KEY = 'cloud';
     if (data.message) cloudMergeMessage(c, data.message);
     save();
     safeRender();
+  }
+
+  /* ---------- 阶段 2：内容安全（拉黑 / 举报）与集市交易闭环 ---------- */
+
+  function needOnline() {
+    if (!isOnline() || !cloud.client) {
+      kit.toast('该功能需要先连接在线服务并登录（我的 → 在线服务）');
+      return false;
+    }
+    return true;
+  }
+
+  function yuanFmt(cents) { return '¥' + (Number(cents || 0) / 100).toFixed(2); }
+
+  function cloudPullMarket() {
+    if (!cloud.client || !isOnline()) return Promise.resolve();
+    var c = cloud.client;
+    return Promise.all([c.merchants(), c.products(), c.myMerchant(), c.myProducts(), c.orders(), c.soldOrders(), c.blocks(), c.reports()]).then(function (rs) {
+      var mk = state.market = state.market || defaultMarket();
+      mk.merchants = rs[0].merchants || [];
+      mk.paymentInfo = rs[0].payment || null;
+      mk.products = rs[1].products || [];
+      mk.myMerchant = rs[2].merchant || null;
+      mk.myProducts = rs[3].products || [];
+      mk.orders = rs[4].orders || [];
+      mk.sold = rs[5].orders || [];
+      mk.blocks = rs[6].blocks || [];
+      mk.reports = rs[7].reports || [];
+      mk.loaded = true;
+      save();
+      safeRender();
+    }).catch(function () { /* 断线时保留上次缓存 */ });
+  }
+
+  function reportMessage(msgId) {
+    if (!needOnline()) return;
+    var found = findMsgById(msgId);
+    if (!found || !found.chat.cloud) { kit.toast('只能举报在线会话中的消息'); return; }
+    var reason = window.prompt ? window.prompt('举报这条消息的原因（如：广告引流 / 辱骂 / 诈骗）', '不当内容') : null;
+    if (!reason || !reason.trim()) return;
+    cloud.client.report({ targetType: 'message', chatId: found.chat.id, clientMsgId: found.msg.clientMsgId, reason: reason.trim().slice(0, 40) }).then(function () {
+      kit.toast('已提交举报，管理员会在审核后台人工查看');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function reportProduct(productId) {
+    if (!needOnline()) return;
+    var reason = window.prompt ? window.prompt('举报这个商品的原因（如：虚假宣传 / 违禁品 / 价格欺诈）', '不当内容') : null;
+    if (!reason || !reason.trim()) return;
+    cloud.client.report({ targetType: 'product', targetId: productId, reason: reason.trim().slice(0, 40) }).then(function () {
+      kit.toast('已提交举报，管理员会在审核后台人工查看');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudBlock(userId) {
+    if (!needOnline() || !userId) return;
+    cloud.client.block(userId).then(function (r) {
+      state.market.blocks = r.blocks || [];
+      save();
+      kit.toast('已拉黑：对方无法再给你发消息，你也无法给对方发消息');
+      render();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudUnblock(userId) {
+    if (!needOnline() || !userId) return;
+    cloud.client.unblock(userId).then(function (r) {
+      state.market.blocks = r.blocks || [];
+      save();
+      kit.toast('已解除拉黑');
+      render();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function findOrder(orderId) {
+    var mk = state.market || {};
+    var all = (mk.orders || []).concat(mk.sold || []);
+    for (var i = 0; i < all.length; i++) if (all[i].orderId === orderId) return all[i];
+    return null;
+  }
+
+  function cloudPlaceOrder(productId) {
+    if (!needOnline()) return;
+    var qty = parseInt(val('order-qty') || '1', 10);
+    if (!(qty >= 1 && qty <= 99)) { kit.toast('购买数量需为 1-99 的整数'); return; }
+    var contact = { name: val('order-name'), phone: val('order-phone'), address: val('order-address') };
+    var note = val('order-note');
+    if (!contact.name) { kit.toast('请填写收货人姓名'); return; }
+    if (!/^1[3-9]\d{9}$/.test(contact.phone)) { kit.toast('请填写正确的 11 位手机号'); return; }
+    if (contact.address.length < 5) { kit.toast('请填写完整的收货地址（不少于 5 个字）'); return; }
+    cloud.client.createOrder({ items: [{ productId: productId, qty: qty }], contact: contact, note: note }).then(function (r) {
+      ui.page = 'orders';
+      ui.id = r.order.orderId;
+      kit.toast('下单成功，请在订单里完成支付');
+      cloudPullMarket();
+      save();
+      render();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudPayOrder(orderId) {
+    if (!needOnline()) return;
+    cloud.client.payOrder(orderId).then(function (r) {
+      var mk = state.market;
+      mk.payments[orderId] = r.payment || null;
+      cloudPullMarket();
+      if (r.payment && r.payment.mode === 'redirect' && r.payment.payUrl) {
+        kit.toast('已创建支付单，正在跳转支付通道…');
+        if (typeof window !== 'undefined' && window.location) window.location.href = r.payment.payUrl;
+        return;
+      }
+      kit.toast('已创建支付单（测试通道），请点「确认模拟支付」');
+      safeRender();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudMockConfirm(orderId) {
+    if (!needOnline()) return;
+    var p = state.market.payments[orderId];
+    var o = findOrder(orderId);
+    var paymentId = (p && p.paymentId) || (o && o.payment && o.payment.paymentId);
+    if (!paymentId) { kit.toast('请先点「去支付」创建支付单'); return; }
+    cloud.client.mockConfirm(paymentId).then(function () {
+      kit.toast('模拟支付成功（测试通道，未产生真实扣款）');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudOrderAction(kind, orderId, okText) {
+    if (!needOnline()) return;
+    cloud.client[kind](orderId).then(function () {
+      kit.toast(okText);
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudShipOrder(orderId) {
+    if (!needOnline()) return;
+    var tracking = val('ship-tracking-' + orderId);
+    cloud.client.shipOrder(orderId, tracking).then(function () {
+      kit.toast('已发货');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudApplyMerchant() {
+    if (!needOnline()) return;
+    var catEl = document.getElementById('m-category');
+    var payload = {
+      name: val('m-name'), category: catEl ? String(catEl.value || '其他') : '其他', contact: val('m-contact'),
+      description: val('m-desc'), license: val('m-license')
+    };
+    if (payload.name.length < 2) { kit.toast('商家名称至少 2 个字'); return; }
+    if (payload.contact.length < 5) { kit.toast('请填写有效的联系方式（5-40 字）'); return; }
+    cloud.client.applyMerchant(payload).then(function () {
+      kit.toast('入驻申请已提交，等待管理员人工审核');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudCreateProduct() {
+    if (!needOnline()) return;
+    var priceYuan = Number(val('p-price'));
+    var priceCents = Math.round(priceYuan * 100);
+    var stock = parseInt(val('p-stock') || '0', 10);
+    if (!val('p-name')) { kit.toast('请填写商品名称'); return; }
+    if (!(priceCents >= 1)) { kit.toast('请填写正确的价格（元，最多两位小数）'); return; }
+    if (!(stock >= 0)) { kit.toast('库存需为不小于 0 的整数'); return; }
+    cloud.client.createProduct({ name: val('p-name'), description: val('p-desc'), priceCents: priceCents, stock: stock, unit: val('p-unit') || '件' }).then(function () {
+      kit.toast('商品已上架');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
+
+  function cloudToggleProduct(productId) {
+    if (!needOnline()) return;
+    var p = (state.market.myProducts || []).filter(function (x) { return x.productId === productId; })[0];
+    if (!p) return;
+    cloud.client.updateProduct({ productId: productId, status: p.status === 'on' ? 'off' : 'on' }).then(function () {
+      kit.toast(p.status === 'on' ? '已下架' : '已重新上架');
+      cloudPullMarket();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
   }
 
   /* ---------- 备份导出 / 导入（P0） ---------- */
@@ -891,6 +1084,7 @@ function buildBackup() {
     if (!st || !st.life || !st.chat || !st.council || !st.ledger) { kit.toast('备份内容不完整，无法导入'); return false; }
     if (Array.isArray(st.council.proposals)) st.council.proposals.forEach(normalizeProposal);
     if (!st.chat.names) st.chat.names = {};
+    if (!st.market) st.market = defaultMarket();
     state = st;
     votesByActor();
     save();
@@ -952,7 +1146,8 @@ function buildBackup() {
     else if (activeKey === 'chatroom' || activeKey === 'friend') activeKey = 'chat';
     else if (activeKey === 'proposal' || activeKey === 'proposal-new') activeKey = 'council';
     else if (activeKey === 'ledger') activeKey = 'home';
-    else if (activeKey === 'rules') activeKey = 'me';
+    else if (activeKey === 'rules' || activeKey === 'merchant' || activeKey === 'safety') activeKey = 'me';
+    else if (activeKey === 'market' || activeKey === 'product' || activeKey === 'orders') activeKey = 'life';
     return '<nav class="bottom-nav">' + NAV_ITEMS.map(function (it) {
       var active = activeKey === it.key ? ' active' : '';
       var badge = '';
@@ -979,6 +1174,11 @@ function buildBackup() {
     else if (ui.page === 'proposal') body = renderProposal();
     else if (ui.page === 'proposal-new') body = renderProposalNew();
     else if (ui.page === 'ledger') body = renderLedger();
+    else if (ui.page === 'market') body = renderMarket();
+    else if (ui.page === 'product') body = renderProduct();
+    else if (ui.page === 'orders') body = renderOrders();
+    else if (ui.page === 'merchant') body = renderMerchant();
+    else if (ui.page === 'safety') body = renderSafety();
     else if (ui.page === 'me') body = renderMe();
     else body = renderRules();
     root.innerHTML = topbar() + body + nav() + kit.complianceFooter(cfg.compliance);
@@ -1019,7 +1219,7 @@ function buildBackup() {
       '</section>' +
       '<div class="section-head"><h2>四大模块</h2><span>一个账户累计贡献</span></div>' +
       '<div class="mod-grid">' +
-        moduleCard('life', '电商生态', '生活', '身边小店，值得被看见：当前只有真实体验与有用验证，不含交易、下单与支付（交易模块规划中）。', state.life.experiences.length + ' 条体验', 'nav', '进入') +
+        moduleCard('life', '电商生态', '生活', '身边小店的真实体验与有用验证；连接在线服务后可进入「共盈集市」看商品、下单（当前为测试支付通道或持牌网关接入）。', state.life.experiences.length + ' 条体验', 'nav', '进入') +
         moduleCard('chat', '信息生态', '沟通', '单聊、群聊、通讯录与广场动态。', unread > 0 ? unread + ' 条未读' : state.chat.contacts.length + ' 位好友', 'nav', '进入') +
         moduleCard('council', '协同治理', '议事', '规则由参与者共同讨论，一人一票。', voting + ' 项表决中', 'nav', '进入') +
         moduleCard('ledger', '信任基础设施', '透明账本', '每一笔分账，都能自己算一遍。', money(state.ledger.gross, 0) + ' 预演', 'open-ledger', '查看') +
@@ -1059,12 +1259,13 @@ function buildBackup() {
     }).join('') || '<p class="empty">这个类别下还没有体验。</p>';
 
     return '<main class="page">' +
-      '<div class="page-head"><h1>生活</h1><p>身边小店，值得被看见：只记录真实到店或购买的体验，邻居点「有用」来验证。当前仅体验分享，不含交易、下单与支付（交易模块规划中）。</p></div>' +
+      '<div class="page-head"><h1>生活</h1><p>身边小店，值得被看见：只记录真实到店或购买的体验，邻居点「有用」来验证。体验分享随时可用；商品与下单在「共盈集市」（需连接在线服务）。</p></div>' +
       '<div class="chip-row">' + chips + '</div>' +
       '<div class="chip-row sub">' +
         '<button class="chip' + (ui.lifeSort === 'latest' ? ' active' : '') + '" data-action="life-sort" data-sort="latest">最新</button>' +
         '<button class="chip' + (ui.lifeSort === 'useful' ? ' active' : '') + '" data-action="life-sort" data-sort="useful">最多有用</button>' +
-        '<button class="btn btn-primary btn-sm push-right" data-action="nav" data-page="publish">分享真实体验</button>' +
+        '<button class="btn btn-ghost btn-sm push-right" data-action="nav" data-page="market">进入共盈集市 →</button>' +
+        '<button class="btn btn-primary btn-sm" data-action="nav" data-page="publish">分享真实体验</button>' +
       '</div>' +
       '<div class="list">' + cards + '</div>' +
       '</main>';
@@ -1256,7 +1457,8 @@ function buildBackup() {
     var actions = '';
     if (!m.recalled) {
       actions = '<span class="msg-actions"><button class="msg-op" data-action="reply" data-id="' + esc(m.id) + '">引用</button>' +
-        (canRecall ? '<button class="msg-op" data-action="recall" data-id="' + esc(m.id) + '">撤回</button>' : '') + '</span>';
+        (canRecall ? '<button class="msg-op" data-action="recall" data-id="' + esc(m.id) + '">撤回</button>' : '') +
+        (!mine && c.cloud ? '<button class="msg-op" data-action="report-msg" data-id="' + esc(m.id) + '">举报</button>' : '') + '</span>';
     }
     return '<div class="msg ' + (mine ? 'msg-me' : 'msg-other') + '">' + avatar(who, 'sm') +
       '<div class="msg-body">' + sender + body +
@@ -1320,6 +1522,9 @@ function buildBackup() {
         (c.type === 'group'
           ? '<button class="btn btn-ghost btn-sm" data-action="panel" data-panel="' + (ui.panel === 'notice' ? '' : 'notice') + '">公告</button>'
           : (findContact(c.peer) ? '<button class="btn btn-ghost btn-sm" data-action="open-friend" data-id="' + c.peer + '">主页</button>' : '')) +
+        (c.cloud && c.type === 'direct' && c.peer && isOnline()
+          ? '<button class="btn btn-ghost btn-sm" data-action="' + (isBlockedPeer(c.peer) ? 'unblock' : 'block-peer') + '" data-id="' + esc(c.peer) + '">' + (isBlockedPeer(c.peer) ? '已拉黑 · 解除' : '拉黑') + '</button>'
+          : '') +
       '</div>' + notice + renderPanel(c) +
       '<div class="msgs">' + (msgs || '<p class="empty">还没有消息，说第一句吧。</p>') + '</div>' +
       '<div class="composer-wrap">' + replyBar + mentionBar + tools +
@@ -1606,6 +1811,172 @@ function buildBackup() {
   }
   function stat(v, label) { return '<div class="stat"><b>' + esc(v) + '</b><span>' + esc(label) + '</span></div>'; }
 
+  /* ---------- 共盈集市（P2：商家 / 商品 / 订单 / 支付） ---------- */
+
+  var ORDER_STATUS = { pending_payment: '待支付', paid: '已支付 · 待发货', shipped: '已发货 · 待收货', completed: '已完成', cancelled: '已取消', refunded: '已退款' };
+  var MERCHANT_STATUS = { pending: '审核中', approved: '已通过', rejected: '未通过' };
+  var MERCHANT_CATS = ['小店零售', '餐饮生鲜', '手作文创', '生活服务', '其他'];
+
+  function isBlockedPeer(userId) {
+    return (state.market.blocks || []).some(function (b) { return b.userId === userId; });
+  }
+
+  function onlineOnlyPage(title, hint) {
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="life">← 返回</button>' +
+      '<div class="page-head"><h1>' + esc(title) + '</h1></div>' +
+      '<section class="card block"><p class="muted small">' + esc(hint || '共盈集市（商家入驻、商品、订单、支付）需要连接在线服务：所有交易记录都由服务端保存并受审核后台监督。离线演示模式下不能下单。') + '</p>' +
+      '<div class="btn-row"><button class="btn btn-primary btn-sm" data-action="nav" data-page="me">去「我的 → 在线服务」连接</button></div></section></main>';
+  }
+
+  function renderMarket() {
+    if (!isOnline()) return onlineOnlyPage('共盈集市');
+    var mk = state.market || defaultMarket();
+    var payInfo = mk.paymentInfo;
+    var payNote = payInfo && payInfo.mock
+      ? '<div class="notice">当前为<b>模拟支付测试通道</b>：下单、支付、发货、收货、退款流程完整，但<b>不产生任何真实扣款</b>。正式收款需接入持牌支付机构的网关（webhook 通道）。</div>'
+      : '<div class="notice">支付通道：' + esc((payInfo && payInfo.label) || '持牌支付网关') + '（由持牌机构完成收单与清算）。</div>';
+    var cards = (mk.products || []).map(function (p) {
+      return '<article class="card exp-card" data-action="open-product" data-id="' + esc(p.productId) + '">' +
+        '<div class="exp-head"><b>' + esc(p.name) + '</b><span class="shop-tag">' + esc(p.merchantName) + '</span><time>' + esc(yuanFmt(p.priceCents)) + '</time></div>' +
+        '<p class="exp-text">' + esc(p.description || '（商家未填写介绍）') + '</p>' +
+        '<div class="exp-foot"><div class="tag-row"><span class="mini-tag">库存 ' + p.stock + ' ' + esc(p.unit || '件') + '</span><span class="mini-tag">' + esc(p.category || '其他') + '</span></div>' +
+        '<span class="muted small">查看并下单 →</span></div></article>';
+    }).join('') || '<p class="empty">还没有商家上架商品。成为第一个入驻的商家吧。</p>';
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="life">← 返回生活</button>' +
+      '<div class="page-head"><h1>共盈集市</h1><p>社区小店的商品在这里上架与下单：商家入驻需管理员人工审核，商品与订单全程留痕，支持举报与拉黑。</p></div>' +
+      payNote +
+      '<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="nav" data-page="orders">我的订单（' + (mk.orders || []).length + '）</button>' +
+      '<button class="btn btn-ghost btn-sm" data-action="nav" data-page="merchant">商家中心</button>' +
+      '<button class="btn btn-ghost btn-sm" data-action="nav" data-page="safety">安全中心</button></div>' +
+      '<div class="list">' + cards + '</div></main>';
+  }
+
+  function renderProduct() {
+    if (!isOnline()) return onlineOnlyPage('商品');
+    var mk = state.market || defaultMarket();
+    var p = (mk.products || []).filter(function (x) { return x.productId === ui.id; })[0];
+    if (!p) return '<main class="page"><button class="back-btn" data-action="nav" data-page="market">← 集市</button><p class="empty">商品不存在或已下架。</p></main>';
+    var soldOut = !(p.stock > 0);
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="market">← 集市</button>' +
+      '<section class="card block"><div class="card-top"><span class="pill">' + esc(p.merchantName) + '</span><span class="cat-tag">' + esc(p.category || '其他') + '</span></div>' +
+      '<h1>' + esc(p.name) + '</h1><p><b>' + esc(yuanFmt(p.priceCents)) + '</b> / ' + esc(p.unit || '件') + ' · 库存 ' + p.stock + '</p>' +
+      '<p class="muted">' + esc(p.description || '（商家未填写介绍）') + '</p>' +
+      '<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="report-product" data-id="' + esc(p.productId) + '">举报商品</button></div></section>' +
+      (soldOut ? '<section class="card block"><p class="empty">已售罄，看看别的商品吧。</p></section>' :
+      '<section class="card block"><h2 class="block-title">下单</h2><div class="form">' +
+        '<label>数量<input id="order-qty" inputmode="numeric" maxlength="2" value="1" placeholder="1-99"></label>' +
+        '<label>收货人<input id="order-name" maxlength="20" placeholder="收货人姓名" autocomplete="name"></label>' +
+        '<label>手机号<input id="order-phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="tel"></label>' +
+        '<label>收货地址<input id="order-address" maxlength="120" placeholder="省市区 + 街道门牌（不少于 5 个字）" autocomplete="street-address"></label>' +
+        '<label>备注（可选）<input id="order-note" maxlength="100" placeholder="例如：周末送货"></label>' +
+        '<button class="btn btn-primary" data-action="place-order" data-id="' + esc(p.productId) + '">提交订单（' + esc(yuanFmt(p.priceCents)) + ' × 数量）</button>' +
+        '<p class="muted small">下单后可在「我的订单」里支付；支付为 mock 测试通道时不产生真实扣款。收货信息仅用于本单履约，由商家与平台管理员可见。</p>' +
+      '</div></section>') + '</main>';
+  }
+
+  function orderCard(o, asMerchant) {
+    var status = ORDER_STATUS[o.status] || o.status;
+    var items = (o.items || []).map(function (it) { return esc(it.name) + ' × ' + it.qty + '（' + esc(yuanFmt(it.subtotalCents)) + '）'; }).join('；');
+    var pay = state.market.payments[o.orderId];
+    var btns = '';
+    if (!asMerchant) {
+      if (o.status === 'pending_payment') {
+        btns += '<button class="btn btn-primary btn-sm" data-action="pay-order" data-id="' + esc(o.orderId) + '">去支付</button>';
+        if (pay && pay.mode === 'mock') btns += '<button class="btn btn-primary btn-sm" data-action="mock-confirm" data-id="' + esc(o.orderId) + '">确认模拟支付（测试通道）</button>';
+        btns += '<button class="btn btn-ghost btn-sm" data-action="cancel-order" data-id="' + esc(o.orderId) + '">取消订单</button>';
+      }
+      if (o.status === 'shipped') btns += '<button class="btn btn-primary btn-sm" data-action="confirm-order" data-id="' + esc(o.orderId) + '">确认收货</button>';
+    } else {
+      if (o.status === 'paid') {
+        btns += '<input id="ship-tracking-' + esc(o.orderId) + '" maxlength="60" placeholder="物流单号（可选）" class="inline-input">' +
+          '<button class="btn btn-primary btn-sm" data-action="ship-order" data-id="' + esc(o.orderId) + '">发货</button>';
+      }
+      if (o.status === 'paid' || o.status === 'shipped') btns += '<button class="btn btn-ghost btn-sm" data-action="refund-order" data-id="' + esc(o.orderId) + '">退款（测试通道原路退回）</button>';
+    }
+    return '<article class="card block"><div class="card-top"><span class="pill">' + esc(status) + '</span><span class="deadline">#' + esc(o.orderId) + '</span></div>' +
+      '<p><b>' + esc(yuanFmt(o.totalCents)) + '</b> · ' + (asMerchant ? '买家 ' + esc(o.buyerName) : '商家 ' + esc(o.merchantName)) + '</p>' +
+      '<p class="exp-text">' + items + '</p>' +
+      '<p class="muted small">收货：' + esc(o.contact.name) + ' · ' + esc(o.contact.phone) + ' · ' + esc(o.contact.address) + (o.note ? ' · 备注：' + esc(o.note) : '') + '</p>' +
+      (o.payment ? '<p class="muted small">支付：' + esc(o.payment.provider === 'mock' ? '模拟支付（测试通道）' : o.payment.provider) + ' · ' + esc(o.payment.status === 'paid' ? '已支付' : '待支付') + (o.payment.transactionId ? ' · 交易号 ' + esc(o.payment.transactionId) : '') + '</p>' : '') +
+      (o.tracking ? '<p class="muted small">物流单号：' + esc(o.tracking) + '</p>' : '') +
+      (btns ? '<div class="btn-row">' + btns + '</div>' : '') + '</article>';
+  }
+
+  function renderOrders() {
+    if (!isOnline()) return onlineOnlyPage('我的订单');
+    var mk = state.market || defaultMarket();
+    var list = (mk.orders || []).map(function (o) { return orderCard(o, false); }).join('') || '<p class="empty">还没有订单。去集市看看有什么吧。</p>';
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="market">← 集市</button>' +
+      '<div class="page-head"><h1>我的订单</h1><p>待支付 → 已支付 → 已发货 → 已完成；待支付可取消，已支付可由商家退款。支付走当前配置的支付通道。</p></div>' +
+      '<div class="list">' + list + '</div></main>';
+  }
+
+  function renderMerchant() {
+    if (!isOnline()) return onlineOnlyPage('商家中心');
+    var mk = state.market || defaultMarket();
+    var m = mk.myMerchant;
+    var applyForm = '<section class="card block"><h2 class="block-title">' + (m && m.status === 'rejected' ? '重新提交入驻申请' : '申请成为商家') + '</h2>' +
+      (m && m.status === 'rejected' && m.reason ? '<p class="muted small">上次未通过原因：' + esc(m.reason) + '</p>' : '<p class="muted small">提交后由管理员在审核后台人工查看并决定是否通过；通过后才能发布商品。营业执照编号仅登记，不做联网核验。</p>') +
+      '<div class="form">' +
+      '<label>商家名称<input id="m-name" maxlength="30" placeholder="例如：禾木杂货铺" value="' + esc(m && m.name || '') + '"></label>' +
+      '<label>分类<select id="m-category">' + MERCHANT_CATS.map(function (c) { return '<option value="' + c + '"' + (m && m.category === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></label>' +
+      '<label>联系方式（手机或微信号）<input id="m-contact" maxlength="40" placeholder="用于订单履约与管理员联系" value="' + esc(m && m.contact || '') + '"></label>' +
+      '<label>简介（可选）<textarea id="m-desc" rows="2" maxlength="300" placeholder="卖什么、在哪里、怎么配送">' + esc(m && m.description || '') + '</textarea></label>' +
+      '<label>营业执照编号（可选）<input id="m-license" maxlength="60" placeholder="仅登记，不联网核验" value="' + esc(m && m.license || '') + '"></label>' +
+      '<button class="btn btn-primary" data-action="apply-merchant">提交入驻申请</button></div></section>';
+    if (!m || m.status === 'rejected') {
+      return '<main class="page"><button class="back-btn" data-action="nav" data-page="market">← 集市</button>' +
+        '<div class="page-head"><h1>商家中心</h1><p>商家入驻采用人工审核 + 全程留痕：管理员通过后才能上架商品。</p></div>' + applyForm + '</main>';
+    }
+    if (m.status === 'pending') {
+      return '<main class="page"><button class="back-btn" data-action="nav" data-page="market">← 集市</button>' +
+        '<div class="page-head"><h1>商家中心</h1></div>' +
+        '<section class="card block"><h2 class="block-title">入驻审核中</h2><p>' + esc(m.name) + ' · ' + esc(m.category) + '</p>' +
+        '<p class="muted small">管理员会在审核后台看到你的申请（联系方式 ' + esc(m.contact) + '），通过后即可发布商品。</p>' +
+        '<button class="btn btn-ghost btn-sm" data-action="cloud-sync">刷新审核状态</button></section></main>';
+    }
+    var prodForm = '<section class="card block"><h2 class="block-title">发布新商品</h2><div class="form">' +
+      '<label>商品名称<input id="p-name" maxlength="40" placeholder="例如：土鸡蛋 30 枚装"></label>' +
+      '<label>价格（元）<input id="p-price" inputmode="decimal" maxlength="10" placeholder="例如 15.00"></label>' +
+      '<label>库存<input id="p-stock" inputmode="numeric" maxlength="5" placeholder="例如 20"></label>' +
+      '<label>单位<input id="p-unit" maxlength="4" placeholder="件 / 盒 / 斤"></label>' +
+      '<label>商品介绍（可选）<textarea id="p-desc" rows="2" maxlength="500" placeholder="产地、规格、配送方式"></textarea></label>' +
+      '<button class="btn btn-primary" data-action="create-product">上架商品</button></div>' +
+      '<p class="muted small">商品名称与介绍会经过敏感词拦截；违规商品可被买家举报并由管理员处理。</p></section>';
+    var myProds = (mk.myProducts || []).map(function (p) {
+      return '<div class="mini-row"><span>' + esc(p.name) + ' · ' + esc(yuanFmt(p.priceCents)) + ' · 库存 ' + p.stock + ' · ' + (p.status === 'on' ? '在售' : '已下架') + '</span>' +
+        '<button class="btn btn-ghost btn-sm" data-action="toggle-product" data-id="' + esc(p.productId) + '">' + (p.status === 'on' ? '下架' : '上架') + '</button></div>';
+    }).join('') || '<p class="empty">还没有商品。</p>';
+    var sold = (mk.sold || []).map(function (o) { return orderCard(o, true); }).join('') || '<p class="empty">还没有售出订单。</p>';
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="market">← 集市</button>' +
+      '<div class="page-head"><h1>商家中心</h1><p>' + esc(m.name) + ' · ' + esc(m.category) + ' · 已通过审核</p></div>' +
+      '<div class="btn-row"><button class="btn btn-ghost btn-sm" data-action="nav" data-page="orders">我买到的</button><button class="btn btn-ghost btn-sm" data-action="cloud-sync">刷新</button></div>' +
+      prodForm +
+      '<section class="card block"><h2 class="block-title">我的商品（' + (mk.myProducts || []).length + '）</h2>' + myProds + '</section>' +
+      '<section class="card block"><h2 class="block-title">售出订单（' + (mk.sold || []).length + '）</h2>' + sold + '</section></main>';
+  }
+
+  function renderSafety() {
+    if (!isOnline()) return onlineOnlyPage('安全中心', '安全中心（拉黑名单、我的举报）与在线账号绑定，连接在线服务并登录后可用。敏感词拦截由服务端统一执行。');
+    var mk = state.market || defaultMarket();
+    var blocks = (mk.blocks || []).map(function (b) {
+      return '<div class="mini-row"><span>已拉黑：' + esc(b.name) + '（ID ' + esc(b.userId) + '）</span>' +
+        '<button class="btn btn-ghost btn-sm" data-action="unblock" data-id="' + esc(b.userId) + '">解除</button></div>';
+    }).join('') || '<p class="empty">没有拉黑的用户。在私聊页右上角可以拉黑对方：拉黑后双方都不能互发消息。</p>';
+    var reps = (mk.reports || []).map(function (r) {
+      var label = r.status === 'pending' ? '待处理' : (r.status === 'resolved' ? '已处理' : '已驳回');
+      return '<div class="mini-row"><span>' + esc(r.reason) + ' · ' + esc(r.targetType === 'message' ? '消息' : (r.targetType === 'product' ? '商品' : (r.targetType === 'user' ? '用户' : '体验'))) + ' · ' + esc(kit.fmtDate(r.createdAt)) + '</span><em>' + esc(label) + '</em></div>';
+    }).join('') || '<p class="empty">你还没有提交过举报。聊天消息和商品页都有「举报」入口。</p>';
+    return '<main class="page"><button class="back-btn" data-action="nav" data-page="me">← 返回</button>' +
+      '<div class="page-head"><h1>安全中心</h1><p>遇到广告、辱骂、诈骗或违规商品：先拉黑 / 举报，管理员会在审核后台人工查看并处理（可下架消息、封禁账号、驳回或通过商家入驻）。</p></div>' +
+      '<section class="card block"><h2 class="block-title">拉黑名单（' + (mk.blocks || []).length + '）</h2>' + blocks + '</section>' +
+      '<section class="card block"><h2 class="block-title">我的举报（' + (mk.reports || []).length + '）</h2>' + reps + '</section>' +
+      '<section class="card block"><h2 class="block-title">规则说明</h2><ul class="rule-bullets">' +
+        '<li>服务端对消息、群公告、商品、商家入驻、订单备注统一做敏感词拦截，命中会直接拒收并提示；</li>' +
+        '<li>审核后台由管理员凭口令访问（/admin.html），所有处置写入审计日志；</li>' +
+        '<li>本平台仍处于原型阶段：不含实名认证，处置能力为最小可用版本。</li></ul></section></main>';
+  }
+
   /* ---------- 我的 ---------- */
 
   function renderCloudCard() {
@@ -1682,6 +2053,10 @@ function buildBackup() {
       '<section class="card block"><h2 class="block-title">我的表决</h2>' + myVotes + '</section>' +
       '<section class="card block"><h2 class="block-title">贡献记录</h2>' + contribHtml + '</section>' +
       '<div class="btn-stack">' +
+        '<button class="btn btn-ghost" data-action="nav" data-page="market">共盈集市（商品 / 下单）</button>' +
+        '<button class="btn btn-ghost" data-action="nav" data-page="orders">我的订单</button>' +
+        '<button class="btn btn-ghost" data-action="nav" data-page="merchant">商家中心（入驻 / 商品 / 发货）</button>' +
+        '<button class="btn btn-ghost" data-action="nav" data-page="safety">安全中心（拉黑 / 举报）</button>' +
         '<button class="btn btn-ghost" data-action="open-ledger">透明账本</button>' +
         '<button class="btn btn-ghost" data-action="nav" data-page="rules">边界与规则</button>' +
         '<button class="btn btn-ghost" data-action="export-backup">导出备份（JSON）</button>' +
@@ -1751,6 +2126,25 @@ function buildBackup() {
     }
     if (action === 'cloud-add-friend') { cloudAddFriend(); return; }
     if (action === 'cloud-create-group') { cloudCreateGroup(); return; }
+    if (action === 'report-msg') { reportMessage(id); return; }
+    if (action === 'report-product') { reportProduct(id); return; }
+    if (action === 'block-peer') { cloudBlock(id); return; }
+    if (action === 'unblock') { cloudUnblock(id); return; }
+    if (action === 'open-product') {
+      ui.page = 'product'; ui.id = id; render();
+      window.scrollTo && window.scrollTo(0, 0);
+      return;
+    }
+    if (action === 'place-order') { cloudPlaceOrder(id); return; }
+    if (action === 'pay-order') { cloudPayOrder(id); return; }
+    if (action === 'mock-confirm') { cloudMockConfirm(id); return; }
+    if (action === 'cancel-order') { cloudOrderAction('cancelOrder', id, '已取消订单'); return; }
+    if (action === 'confirm-order') { cloudOrderAction('confirmOrder', id, '已确认收货'); return; }
+    if (action === 'refund-order') { cloudOrderAction('refundOrder', id, '已退款（测试通道，不产生真实扣款）'); return; }
+    if (action === 'ship-order') { cloudShipOrder(id); return; }
+    if (action === 'apply-merchant') { cloudApplyMerchant(); return; }
+    if (action === 'create-product') { cloudCreateProduct(); return; }
+    if (action === 'toggle-product') { cloudToggleProduct(id); return; }
     if (action === 'export-backup') { exportBackup(); return; }
     if (action === 'import-backup') {
       var backupInput = document.getElementById('backup-file');

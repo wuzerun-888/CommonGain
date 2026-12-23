@@ -51,7 +51,8 @@ var SCHEMA = [
   '  UNIQUE (from_user, client_msg_id)',
   ');',
   'CREATE INDEX IF NOT EXISTS idx_messages_chat_seq ON messages(chat_id, seq);',
-  'CREATE TABLE IF NOT EXISTS reads (user_id TEXT NOT NULL, chat_id TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, chat_id));'
+  'CREATE TABLE IF NOT EXISTS reads (user_id TEXT NOT NULL, chat_id TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, chat_id));',
+  'CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (kind, id));'
 ].join('\n');
 
 function SqliteStore(dbPath) {
@@ -112,6 +113,28 @@ SqliteStore.prototype._chatOf = function (row) {
     chatId: row.chat_id, type: row.type, name: row.name, peerId: row.peer_id,
     members: members, notice: row.notice || '', createdAt: row.created_at, updatedAt: row.updated_at
   };
+};
+
+/* ---------- 通用文档表（拉黑 / 举报 / 商家 / 商品 / 订单 / 支付单 / 审计，见 domain.js） ---------- */
+
+SqliteStore.prototype._docGet = function (kind, id) {
+  var r = this.db.prepare('SELECT body FROM docs WHERE kind = ? AND id = ?').get(kind, id);
+  return r ? JSON.parse(r.body) : null;
+};
+
+SqliteStore.prototype._docPut = function (kind, id, obj) {
+  this.db.prepare('INSERT INTO docs (kind, id, body, updated_at) VALUES (?, ?, ?, ?) ' +
+    'ON CONFLICT(kind, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at')
+    .run(kind, id, JSON.stringify(obj), Date.now());
+  return obj;
+};
+
+SqliteStore.prototype._docDelete = function (kind, id) {
+  this.db.prepare('DELETE FROM docs WHERE kind = ? AND id = ?').run(kind, id);
+};
+
+SqliteStore.prototype._docAll = function (kind) {
+  return this.db.prepare('SELECT body FROM docs WHERE kind = ?').all(kind).map(function (r) { return JSON.parse(r.body); });
 };
 
 /* ---------- 账号 ---------- */
@@ -429,6 +452,20 @@ SqliteStore.prototype.markRead = function (userId, chatId, upToSeq) {
   return { chatId: chatId, readSeq: next };
 };
 
+/* 审核后台强制下架消息（不受 2 分钟撤回窗口限制） */
+SqliteStore.prototype.adminRemoveMessage = function (chatId, clientMsgId) {
+  var m = this.findMessageInChat(chatId, clientMsgId);
+  if (!m) return null;
+  m.recalled = true;
+  m.text = '';
+  m.image = null;
+  m.replyTo = null;
+  this._saveMessagePayload(m);
+  this.db.prepare('UPDATE chats SET updated_at = ? WHERE chat_id = ?').run(Date.now(), m.chatId);
+  this.emit({ event: 'message_recalled', seq: this.seq, chatId: m.chatId, message: m });
+  return m;
+};
+
 SqliteStore.prototype.subscribe = function (fn) {
   var self = this;
   this.listeners.add(fn);
@@ -438,5 +475,7 @@ SqliteStore.prototype.subscribe = function (fn) {
 SqliteStore.prototype.close = function () {
   try { this.db.close(); } catch (e) { /* 已关闭 */ }
 };
+
+require('./domain').install(SqliteStore.prototype);
 
 module.exports = { SqliteStore: SqliteStore, sqliteAvailable: sqliteAvailable };

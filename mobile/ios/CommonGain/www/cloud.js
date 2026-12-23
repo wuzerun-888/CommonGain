@@ -1,5 +1,6 @@
 /* 共盈 · 在线服务客户端（P1，零依赖）
- * 对接 services/im-gateway：设备 / 手机验证码登录、好友、会话、消息、已读、SSE 实时流。
+ * 对接 services/im-gateway：设备 / 手机验证码登录、好友、会话、消息、已读、SSE 实时流；
+ * P2 追加：拉黑 / 举报、商家入驻、商品、订单、支付（mock 测试通道 / 持牌网关跳转）。
  * 同时适用于浏览器（fetch + EventSource）与 Node 测试（注入 fetchImpl / EventSource）。
  */
 (function (root, factory) {
@@ -93,6 +94,32 @@
       update: function (payload) { return request('POST', '/v1/chat/update', payload || {}); },
       recall: function (chatId, clientMsgId) { return request('POST', '/v1/chat/recall', { chatId: chatId, clientMsgId: clientMsgId }); },
       markRead: function (chatId, upToSeq) { return request('POST', '/v1/chat/read', { chatId: chatId, upToSeq: upToSeq }); },
+
+      /* 内容安全（P2）：拉黑 / 举报 */
+      blocks: function () { return request('GET', '/v1/blocks'); },
+      block: function (userId) { return request('POST', '/v1/blocks', { userId: userId }); },
+      unblock: function (userId) { return request('POST', '/v1/blocks/remove', { userId: userId }); },
+      reports: function () { return request('GET', '/v1/reports'); },
+      report: function (payload) { return request('POST', '/v1/reports', payload || {}); },
+
+      /* 集市与交易闭环（P2）：商家 / 商品 / 订单 / 支付 */
+      merchants: function () { return request('GET', '/v1/merchants'); },
+      myMerchant: function () { return request('GET', '/v1/merchants/mine'); },
+      applyMerchant: function (payload) { return request('POST', '/v1/merchants/apply', payload || {}); },
+      products: function (merchantId) { return request('GET', '/v1/products' + (merchantId ? '?merchantId=' + encodeURIComponent(merchantId) : '')); },
+      myProducts: function () { return request('GET', '/v1/products/mine'); },
+      createProduct: function (payload) { return request('POST', '/v1/products', payload || {}); },
+      updateProduct: function (payload) { return request('POST', '/v1/products/update', payload || {}); },
+      createOrder: function (payload) { return request('POST', '/v1/orders', payload || {}); },
+      orders: function () { return request('GET', '/v1/orders'); },
+      soldOrders: function () { return request('GET', '/v1/orders/sold'); },
+      orderDetail: function (orderId) { return request('GET', '/v1/orders/detail?orderId=' + encodeURIComponent(orderId)); },
+      cancelOrder: function (orderId) { return request('POST', '/v1/orders/cancel', { orderId: orderId }); },
+      confirmOrder: function (orderId) { return request('POST', '/v1/orders/confirm', { orderId: orderId }); },
+      shipOrder: function (orderId, tracking) { return request('POST', '/v1/orders/ship', { orderId: orderId, tracking: tracking || '' }); },
+      refundOrder: function (orderId) { return request('POST', '/v1/orders/refund', { orderId: orderId }); },
+      payOrder: function (orderId) { return request('POST', '/v1/orders/pay', { orderId: orderId }); },
+      mockConfirm: function (paymentId) { return request('POST', '/v1/payments/mock/confirm', { paymentId: paymentId }); },
 
       subscribe: function (handlers) { return connectStream(handlers || {}); }
     };

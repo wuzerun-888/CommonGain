@@ -8,7 +8,7 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "test": "node shared/engine/test/engine.test.js && node tests/scenario-apps.test.js && node tests/scenario-apps-interaction.test.js && node tests/unified-app.test.js && node tests/im-gateway.test.js && node tests/im-gateway-p1.test.js && node tests/online-client.test.js && node tests/unified-online.test.js && node tests/mobile.test.js",
+    "test": "node shared/engine/test/engine.test.js && node tests/scenario-apps.test.js && node tests/scenario-apps-interaction.test.js && node tests/unified-app.test.js && node tests/im-gateway.test.js && node tests/im-gateway-p1.test.js && node tests/online-client.test.js && node tests/unified-online.test.js && node tests/safety-commerce.test.js && node tests/unified-market.test.js && node tests/mobile.test.js",
     "test:engine": "node shared/engine/test/engine.test.js",
     "test:scenario": "node tests/scenario-apps.test.js",
     "test:interaction": "node tests/scenario-apps-interaction.test.js",
@@ -16,6 +16,8 @@
     "test:im": "node tests/im-gateway.test.js",
     "test:gateway-p1": "node tests/im-gateway-p1.test.js && node tests/online-client.test.js",
     "test:online": "node tests/unified-online.test.js",
+    "test:safety-commerce": "node tests/safety-commerce.test.js",
+    "test:market": "node tests/unified-market.test.js",
     "start:gateway": "node services/im-gateway/index.js --web apps/commongain",
     "test:mobile": "node tests/mobile.test.js"
   },

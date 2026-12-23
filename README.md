@@ -35,7 +35,7 @@ CommonGain 想做一个开源实验：用一套公开、可验证的规则，把
 
 统一 APP（一个入口聚合以上四个模块，可添加到主屏幕）：[apps/commongain/index.html](apps/commongain/index.html)。可添加为 PWA 离线使用（Service Worker 缓存外壳、IndexedDB 存图片、「我的」可导出/导入备份）。
 
-**阶段 1 在线服务（P1，自部署）**：`services/im-gateway` 已支持 SQLite 持久化、手机验证码登录、好友/私聊/群聊、群公告/接龙/投票、SSE 实时收发，并可同源托管统一 APP。本地体验：`npm run start:gateway` 后打开 `http://127.0.0.1:8787/`；部署（systemd / Docker / Caddy HTTPS）见 [docs/architecture/在线服务部署指南.md](docs/architecture/在线服务部署指南.md)。仍不含实名认证、内容审核后台、消息推送与交易支付，生活模块只有体验分享。
+**阶段 1 在线服务（P1，自部署）**：`services/im-gateway` 已支持 SQLite 持久化、手机验证码登录、好友/私聊/群聊、群公告/接龙/投票、SSE 实时收发，并可同源托管统一 APP。**阶段 2（内容安全 + 交易闭环）**：敏感词拦截、拉黑、举报、口令保护的人工审核后台（`/admin.html`），以及共盈集市（商家入驻人工审核 → 商品 → 订单 → 支付 → 发货 → 收货/退款）。支付默认是**不产生真实扣款的模拟测试通道**，真实收款需接入持牌支付网关 webhook。本地体验：`npm run start:gateway` 后打开 `http://127.0.0.1:8787/`（审核后台 `/admin.html`，口令见启动日志或 `CG_ADMIN_TOKEN`）；部署（systemd / Docker / Caddy HTTPS）见 [docs/architecture/在线服务部署指南.md](docs/architecture/在线服务部署指南.md)。仍不含实名认证、资金托管与分账清算、消息推送；离线演示模式不含交易。
 
 移动端原生外壳（v0.1.0，离线原型，未上架）：Android 与 iOS 工程在 [mobile/](mobile/README.md)，打包同一套统一 APP 网页资产，不申请网络权限（原生壳内不启用在线模式，在线聊天请用手机浏览器 / PWA 打开部署好的在线服务），构建与限制见该目录说明。
 
