@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="768" viewBox="0 0 1200 768" role="img" aria-labelledby="posterTitle posterDesc">
+  <title id="posterTitle">共盈计划一图看懂：先做大蛋糕，再把分配摊开来讲</title>
+  <desc id="posterDesc">三步看懂共盈计划：一是做大蛋糕，一个 APP 两大生态；二是算清每一笔，真实收入 65% 分给参与者，其中 30% 按人头均分、70% 按贡献，单人权重不超过 3%；三是规则大家定，实名参与每人一份社员股，一人一票。</desc>
+
+  <defs>
+    <linearGradient id="cgBrand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f7a5c"/>
+      <stop offset="1" stop-color="#2f9d74"/>
+    </linearGradient>
+    <style>
+      text { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", sans-serif; }
+    </style>
+  </defs>
+
+  <!-- 背景 -->
+  <rect x="0" y="0" width="1200" height="768" fill="#f4f5f1"/>
+
+  <!-- 页眉 -->
+  <rect x="48" y="40" width="52" height="52" rx="14" fill="url(#cgBrand)"/>
+  <text x="74" y="76" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">共</text>
+  <text x="116" y="58" font-size="15" font-weight="700" fill="#1f7a5c" letter-spacing="0.6">共盈计划 CommonGain</text>
+  <text x="116" y="98" font-size="37" font-weight="700" fill="#16211c">先做大蛋糕，再把分配摊开来讲</text>
+  <text x="116" y="128" font-size="16.5" fill="#55665d">目标：最大化生产价值 + 用户体验 · 分配合理化是做大蛋糕之后的结果</text>
+  <rect x="1040" y="46" width="112" height="32" rx="16" fill="#e2efe8"/>
+  <text x="1096" y="67" font-size="13.5" font-weight="700" fill="#1f7a5c" text-anchor="middle">一图看懂</text>
+
+  <!-- 卡片 1 -->
+  <rect x="48" y="156" width="352" height="352" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <circle cx="90" cy="194" r="13" fill="#1f7a5c"/>
+  <text x="90" y="199" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="114" y="200" font-size="20" font-weight="700" fill="#16211c">做大蛋糕</text>
+  <text x="76" y="230" font-size="13.5" fill="#6a7b72">先有真实价值，再谈怎么分</text>
+
+  <text x="76" y="282" font-size="34" font-weight="700" fill="#16211c">一个 APP</text>
+  <text x="76" y="316" font-size="19" font-weight="700" fill="#1f7a5c">电商生态 ＋ 信息生态</text>
+
+  <text x="76" y="356" font-size="14.5" fill="#33443b">· 电商：买东西、卖东西、生活服务</text>
+  <text x="76" y="388" font-size="14.5" fill="#33443b">· 信息：聊天、议事、看内容</text>
+  <text x="76" y="420" font-size="14.5" fill="#33443b">· 四个触点：随行 · 当家 · 东家 · 数盈</text>
+  <text x="76" y="474" font-size="12.5" fill="#8a9a91">触点共用同一底座，不是另外四个 App</text>
+
+  <!-- 卡片 2 -->
+  <rect x="424" y="156" width="352" height="352" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <circle cx="466" cy="194" r="13" fill="#1f7a5c"/>
+  <text x="466" y="199" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="490" y="200" font-size="20" font-weight="700" fill="#16211c">算清每一笔</text>
+  <text x="452" y="230" font-size="13.5" fill="#6a7b72">只分真实收入，账目可以自己重算</text>
+
+  <text x="452" y="264" font-size="16" font-weight="700" fill="#16211c">参与者分账 65%</text>
+  <rect x="452" y="274" width="296" height="12" rx="6" fill="#e8efea"/>
+  <rect x="452" y="274" width="192" height="12" rx="6" fill="#1f7a5c"/>
+
+  <text x="452" y="312" font-size="14" fill="#33443b">发展基金 20%</text>
+  <rect x="452" y="322" width="296" height="12" rx="6" fill="#e8efea"/>
+  <rect x="452" y="322" width="59" height="12" rx="6" fill="#5aa88a"/>
+
+  <text x="452" y="360" font-size="14" fill="#33443b">运营成本 15%</text>
+  <rect x="452" y="370" width="296" height="12" rx="6" fill="#e8efea"/>
+  <rect x="452" y="370" width="44" height="12" rx="6" fill="#9ec9b5"/>
+
+  <line x1="452" y1="400" x2="748" y2="400" stroke="#e4ece7" stroke-width="1.5"/>
+
+  <text x="452" y="424" font-size="14" font-weight="700" fill="#1f7a5c">这 65% 怎么分</text>
+  <rect x="452" y="434" width="140" height="34" rx="17" fill="#eef6f1" stroke="#cbe3d6" stroke-width="1.2"/>
+  <text x="522" y="456" font-size="14" font-weight="700" fill="#1f7a5c" text-anchor="middle">30% 按人头*</text>
+  <rect x="604" y="434" width="144" height="34" rx="17" fill="#eef6f1" stroke="#cbe3d6" stroke-width="1.2"/>
+  <text x="676" y="456" font-size="14" font-weight="700" fill="#1f7a5c" text-anchor="middle">70% 按贡献*</text>
+  <text x="452" y="492" font-size="12.5" fill="#6a7b72">任何人（含创始团队）权重 ≤ 3%，超出重分</text>
+
+  <!-- 卡片 3 -->
+  <rect x="800" y="156" width="352" height="352" rx="20" fill="#ffffff" stroke="#dce6e0" stroke-width="1.5"/>
+  <circle cx="842" cy="194" r="13" fill="#1f7a5c"/>
+  <text x="842" y="199" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="866" y="200" font-size="20" font-weight="700" fill="#16211c">规则大家定</text>
+  <text x="828" y="230" font-size="13.5" fill="#6a7b72">使用者即所有者</text>
+
+  <text x="828" y="282" font-size="34" font-weight="700" fill="#16211c">1 人 1 票</text>
+  <text x="828" y="314" font-size="15.5" fill="#33443b">实名参与，自动获得一份社员股</text>
+  <text x="828" y="336" font-size="12.5" fill="#6a7b72">成员资格 · 不是股票</text>
+
+  <text x="828" y="380" font-size="14.5" fill="#33443b">· 不可交易 / 转让 / 提现，不承诺股息</text>
+  <text x="828" y="412" font-size="14.5" fill="#33443b">· 贡献被记下来：八维贡献，可复核</text>
+  <text x="828" y="444" font-size="14.5" fill="#33443b">· 规则怎么改，由参与者共同讨论</text>
+  <text x="828" y="486" font-size="13" font-weight="700" fill="#1f7a5c">身份与治理权第一天就给；分账看真实收入</text>
+
+  <!-- 流程箭头 -->
+  <polygon points="404,324 418,334 404,344" fill="#a9c2b6"/>
+  <polygon points="780,324 794,334 780,344" fill="#a9c2b6"/>
+
+  <!-- 底部深色带 -->
+  <rect x="48" y="532" width="1104" height="144" rx="20" fill="#16241d"/>
+  <text x="76" y="568" font-size="16" font-weight="700" fill="#9fe0c3" letter-spacing="0.5">先说清楚：边界与红线</text>
+
+  <text x="76" y="600" font-size="16" font-weight="700" fill="#ffffff">资格 ≠ 结果</text>
+  <text x="76" y="626" font-size="13.5" fill="#c7d5cc">分账来自当期真实收入，</text>
+  <text x="76" y="648" font-size="13.5" fill="#c7d5cc">按贡献计算，可能为零</text>
+
+  <line x1="420" y1="588" x2="420" y2="656" stroke="#2b4035" stroke-width="1.5"/>
+  <text x="444" y="600" font-size="16" font-weight="700" fill="#ffffff">四条红线</text>
+  <text x="444" y="626" font-size="13.5" fill="#c7d5cc">不发币 · 不设资金池</text>
+  <text x="444" y="648" font-size="13.5" fill="#c7d5cc">不做多级分销 · 不承诺收益</text>
+
+  <line x1="788" y1="588" x2="788" y2="656" stroke="#2b4035" stroke-width="1.5"/>
+  <text x="812" y="600" font-size="16" font-weight="700" fill="#ffffff">透明与依法</text>
+  <text x="812" y="626" font-size="13.5" fill="#c7d5cc">金额均为预演（税前），三值留痕</text>
+  <text x="812" y="648" font-size="13.5" fill="#c7d5cc">依法代扣，税款不进平台账户</text>
+
+  <!-- 脚注 -->
+  <text x="600" y="712" font-size="13" fill="#5b6b63" text-anchor="middle">* 保底池与分账比例均为当期可分配收入的计提比例，不是保本承诺 · 对外统一口径为「贡献分账」</text>
+  <text x="600" y="736" font-size="13" fill="#5b6b63" text-anchor="middle">开源工程原型 · github.com/wuzerun-888/CommonGain · AGPL-3.0 · 未上线 · 不募资 · 不提供金融服务</text>
+</svg>
