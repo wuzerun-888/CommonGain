@@ -25,6 +25,12 @@ function check(name, cond) {
 
 function createStub() {
   const store = {};
+  let clockOffset = 0;
+  const RealDate = Date;
+  class FakeDate extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [RealDate.now() + clockOffset])); }
+    static now() { return RealDate.now() + clockOffset; }
+  }
   const localStorage = {
     getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
     setItem: (k, v) => { store[k] = String(v); },
@@ -71,7 +77,7 @@ function createStub() {
   }
   const winListeners = {};
   const ctx = {
-    console, Date, Math, JSON, setTimeout, clearTimeout,
+    console, Date: FakeDate, Math, JSON, setTimeout, clearTimeout,
     localStorage, sessionStorage, document,
     BroadcastChannel: FakeBroadcastChannel,
     FileReader: FakeFileReader,
@@ -91,6 +97,7 @@ function createStub() {
     store,
     bcInstances,
     winListeners,
+    advance(ms) { clockOffset += ms; },
     load(files) {
       files.forEach((f) => {
         const abs = path.join(ROOT, f);
@@ -165,18 +172,48 @@ function testCouncil() {
   check('首页渲染', home.includes('规则由参与者共同讨论') && home.includes('明确维护者任期与复核规则'));
   check('首页无 undefined', !home.includes('undefined'));
   check('状态标签齐全', home.includes('表决中') && home.includes('已通过') && home.includes('未通过'));
+  check('首页显示三条轨道标签', home.includes('先求真再求同') && home.includes('求真轨') && home.includes('求同轨'));
+  check('首页显示异议待回应与试点倒计时', home.includes('异议待回应') && home.includes('试点剩余'));
   check('状态持久化', Object.keys(s.store).includes('cg_council_state'));
+  const saved0 = JSON.parse(s.store.cg_council_state);
+  const p2seed = saved0.proposals.find((x) => x.id === 'p2');
+  check('提案数据含分轨与异议字段', p2seed.kind === 'value' && Array.isArray(p2seed.minorityOpinions) && Array.isArray(p2seed.responses) && Array.isArray(p2seed.forecasts) && p2seed.metric === '' && typeof p2seed.scope === 'string');
 
   s.click({ 'data-action': 'open', 'data-id': 'p1' });
   check('打开提案详情', s.html().includes('要解决的问题') && s.html().includes('赞成票') && s.html().includes('9 / 至少 5'));
+  check('详情含分轨字段、事前判断与少数派区块', s.html().includes('可证伪指标与复算方式') && s.html().includes('事前判断登记') && s.html().includes('少数派意见与回应') && s.html().includes('先求真再求同'));
+  check('未达门槛异议不阻塞表决', s.html().includes('附议 1 / 门槛 2') && s.html().includes('未达门槛'));
 
   s.click({ 'data-action': 'vote', 'data-id': 'p1', 'data-vote': 'for' });
   check('投票生效并可改票', s.html().includes('10 / 至少 5') && s.html().includes('赞成 ✓'));
 
+  s.withValues({ 'comment-input': '支持方案 A，纠错理由要具体。' }, () => s.click({ 'data-action': 'comment', 'data-id': 'p1' }));
+  check('提案评论生效', s.html().includes('支持方案 A，纠错理由要具体。'));
+
+  s.withValues({ 'forecast-input': '纠错上线 30 天内被采纳比例低于 35%' }, () => s.click({ 'data-action': 'add-forecast', 'data-id': 'p1' }));
+  check('登记事前判断且不改变票数', s.html().includes('纠错上线 30 天内被采纳比例低于 35%') && s.html().includes('10 / 至少 5'));
+
   s.click({ 'data-action': 'close', 'data-id': 'p1' });
-  check('达到门槛判定通过', s.html().includes('已通过') && s.html().includes('达到门槛'));
+  check('达到门槛判定通过并进入试点', s.html().includes('已通过') && s.html().includes('达到门槛') && s.html().includes('试点中：至') && s.html().includes('到期自动失效'));
+
+  const saved1 = JSON.parse(s.store.cg_council_state).proposals.find((x) => x.id === 'p1');
+  check('通过后写入试点与日落字段', saved1.trialEndsAt > 0 && saved1.sunset === true && saved1.kind === 'mixed' && saved1.metric.length > 0 && saved1.forecasts.length === 2);
+
+  s.advance(40 * 86400000);
+  s.click({ 'data-action': 'nav', 'data-page': 'home' });
+  s.click({ 'data-action': 'open', 'data-id': 'p1' });
+  check('试点到期自动转试点复核', s.html().includes('试点复核') && s.html().includes('到期，自动转入复核') && s.html().includes('继续须重新确认'));
+  s.advance(-40 * 86400000);
 
   s.click({ 'data-action': 'open', 'data-id': 'p2' });
+  check('存在未回应门槛异议时提示并禁用表决', s.html().includes('存在 1 项未回应的门槛异议') && s.html().includes('已达标 · 待回应') && s.html().includes('disabled'));
+  s.click({ 'data-action': 'close', 'data-id': 'p2' });
+  check('未回应异议不得截止计票', s.html().includes('表决中') && !s.html().includes('未获得足够赞成票'));
+  s.click({ 'data-action': 'vote', 'data-id': 'p2', 'data-vote': 'for' });
+  check('未回应异议不得继续表决', s.html().includes('5 / 至少 7') && !s.html().includes('6 / 至少 7'));
+
+  s.withValues({ 'resp-p2-o1': '接受：改为 14 天，并要求公开说明；其余保留。' }, () => s.click({ 'data-action': 'respond-objection', 'data-id': 'p2', 'data-oid': 'p2-o1' }));
+  check('提案人回应后解除阻塞', s.html().includes('已回应') && s.html().includes('改为 14 天') && !s.html().includes('存在 1 项未回应的门槛异议'));
   s.click({ 'data-action': 'close', 'data-id': 'p2' });
   check('未达门槛判定未通过', s.html().includes('未通过') && s.html().includes('未获得足够赞成票'));
 
@@ -186,25 +223,56 @@ function testCouncil() {
   check('分配参数仅意见征集', s.html().includes('意见征集（非决议）') && s.html().includes('仅意见征集'));
 
   s.click({ 'data-action': 'open', 'data-id': 'p5' });
-  check('技术提案不进入社区表决', s.html().includes('不进入社区表决') && !s.html().includes('模拟截止计票'));
+  check('技术提案不进入社区表决', s.html().includes('不进入社区表决') && !s.html().includes('模拟截止计票') && s.html().includes('求真轨') && s.html().includes('可证伪指标与复算方式'));
+
+  s.click({ 'data-action': 'open', 'data-id': 'p4' });
+  check('讨论阶段存在未回应门槛异议', s.html().includes('讨论阶段') && s.html().includes('存在 1 项未回应的门槛异议'));
+  s.click({ 'data-action': 'start-vote', 'data-id': 'p4' });
+  check('未回应异议不得进入表决', s.html().includes('讨论阶段') && !s.html().includes('表决中'));
+  s.withValues({ 'resp-p4-o1': '接受：先只开放匿名讨论，提案继续实名，试运行 30 天后复盘。' }, () => s.click({ 'data-action': 'respond-objection', 'data-id': 'p4', 'data-oid': 'p4-o1' }));
+  s.click({ 'data-action': 'start-vote', 'data-id': 'p4' });
+  check('回应后进入表决', s.html().includes('表决中') && s.html().includes('普通决议：有效票简单多数'));
+
+  s.withValues({ 'objection-input': '担心匿名身份被冒充，建议补充实名认证要求。' }, () => s.click({ 'data-action': 'add-objection', 'data-id': 'p4' }));
+  check('新增异议自动记为 1 人附议且未达门槛', s.html().includes('担心匿名身份被冒充') && s.html().includes('附议 1 / 门槛 2'));
 
   s.click({ 'data-action': 'nav', 'data-page': 'create' });
-  check('发起提案表单', s.html().includes('发起提案') && s.html().includes('f-problem'));
+  check('发起提案表单含分轨字段', s.html().includes('发起提案') && s.html().includes('f-metric') && s.html().includes('f-scope') && s.html().includes('试点天数'));
 
-  const vals = {
+  const origGet = s.ctx.document.getElementById;
+  const submitWith = (vals) => {
+    s.ctx.document.getElementById = (id) => {
+      if (id === 'app') return s.appEl;
+      if (id === 'toast') return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
+      return { value: Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : '' };
+    };
+    s.docListeners.submit({ target: { id: 'proposal-form' }, preventDefault() {} });
+    s.ctx.document.getElementById = origGet;
+  };
+
+  submitWith({
+    'f-title': '缺指标的事实提案', 'f-cat': 'tech',
+    'f-problem': '问题描述', 'f-solution': '方案描述', 'f-risk': '风险描述', 'f-review': '复盘描述', 'f-metric': ''
+  });
+  s.ctx.document.getElementById = origGet;
+  check('fact 提案缺 metric 不得发布', s.html().includes('发起提案') && s.html().includes('f-metric') && !s.html().includes('缺指标的事实提案'));
+
+  submitWith({
+    'f-title': '缺范围的规则提案', 'f-cat': 'rule',
+    'f-problem': '问题描述', 'f-solution': '方案描述', 'f-risk': '风险描述', 'f-review': '复盘描述', 'f-scope': ''
+  });
+  check('value 提案缺 scope 不得发布', s.html().includes('发起提案') && !s.html().includes('缺范围的规则提案'));
+
+  submitWith({
     'f-title': '测试提案', 'f-cat': 'product',
     'f-problem': '问题描述', 'f-solution': '方案描述',
-    'f-risk': '风险描述', 'f-review': '复盘描述'
-  };
-  const origGet = s.ctx.document.getElementById;
-  s.ctx.document.getElementById = (id) => {
-    if (id === 'app') return s.appEl;
-    if (id === 'toast') return { classList: { add() {}, remove() {} }, setAttribute() {}, textContent: '' };
-    return { value: Object.prototype.hasOwnProperty.call(vals, id) ? vals[id] : '' };
-  };
-  s.docListeners.submit({ target: { id: 'proposal-form' }, preventDefault() {} });
-  s.ctx.document.getElementById = origGet;
-  check('新提案创建成功', s.html().includes('测试提案') && s.html().includes('讨论阶段'));
+    'f-risk': '风险描述', 'f-review': '复盘描述',
+    'f-metric': '试运行 30 天：指标 A 低于 B，按公开记录复算', 'f-scope': '受影响者为体验发布者',
+    'f-rollback': '指标恶化即回滚', 'f-trial': '45'
+  });
+  check('新提案创建成功', s.html().includes('测试提案') && s.html().includes('讨论阶段') && s.html().includes('先求真再求同') && s.html().includes('试运行 30 天：指标 A 低于 B'));
+  const created = JSON.parse(s.store.cg_council_state).proposals.find((x) => x.title === '测试提案');
+  check('新提案写入轨道、指标、试点与回滚字段', !!created && created.kind === 'mixed' && created.trialDays === 45 && created.rollback === '指标恶化即回滚' && Array.isArray(created.minorityOpinions));
 
   s.click({ 'data-action': 'nav', 'data-page': 'me' });
   check('我的页含贡献分与提案', s.html().includes('贡献分（预演，非金额）') && s.html().includes('我发起的提案') && s.html().includes('测试提案'));
@@ -212,6 +280,7 @@ function testCouncil() {
 
   s.click({ 'data-action': 'nav', 'data-page': 'rules' });
   check('规则页含决策分层与一人一票', s.html().includes('决策分层') && s.html().includes('一人一票'));
+  check('规则页含决策分轨与少数派试点', s.html().includes('决策分轨') && s.html().includes('少数派意见与可逆试点') && s.html().includes('事前登记判断'));
   check('规则页含平台归谁', s.html().includes('平台归谁：使用者即所有者') && s.html().includes('不按出资或贡献加权票数'));
 }
 

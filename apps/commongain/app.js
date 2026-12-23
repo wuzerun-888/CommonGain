@@ -29,12 +29,20 @@
     tech: { label: '技术实现', desc: '可逆技术选择，由维护者评审决定，不进入表决。' },
     params: { label: '分配参数', desc: '仅意见征集：分配参数须先出公平性报告，由正式组织依章程决定，投票不产生决议。' }
   };
+  var KIND_BY_CAT = { product: 'mixed', rule: 'value', tech: 'fact', params: 'value' };
+  var TRACKS = {
+    fact: { label: '求真轨', note: '证据定事实', desc: '不按票数定对错：须给出可证伪指标与复算方式，由数据与复现检验。' },
+    value: { label: '求同轨', note: '投票定取舍', desc: '没有唯一答案：受影响者一人一票决定要不要做；重大事项须超多数与冷静期。' },
+    mixed: { label: '先求真再求同', note: '先算再投', desc: '先给出可证伪指标与测算，再投票选方向。' }
+  };
+  var OBJ_RATE = 0.05;
   var STATUS = {
     discuss: { label: '讨论中', cls: 'discuss' },
     vote: { label: '表决中', cls: 'vote' },
     passed: { label: '已通过', cls: 'passed' },
     not_passed: { label: '未通过', cls: 'rejected' },
-    opinion: { label: '仅意见征集', cls: 'opinion' }
+    opinion: { label: '仅意见征集', cls: 'opinion' },
+    review: { label: '试点复核', cls: 'review' }
   };
 
   var RECALL_MS = 120000;
@@ -93,7 +101,21 @@
         id: p.id, title: p.title, category: p.category, author: p.author, phase: p.phase, outcome: p.outcome,
         votes: { 'for': p.votes['for'], against: p.votes.against, abstain: p.votes.abstain },
         problem: p.problem, solution: p.solution, risk: p.risk, review: p.review,
-        createdAt: now - p.createdAtDaysAgo * DAY, deadline: now + p.deadlineDaysFromNow * DAY
+        createdAt: now - p.createdAtDaysAgo * DAY, deadline: now + p.deadlineDaysFromNow * DAY,
+        kind: p.kind || KIND_BY_CAT[p.category] || 'value',
+        metric: p.metric || '', scope: p.scope || '', rollback: p.rollback || '',
+        trialDays: p.trialDays || 0,
+        trialEndsAt: p.trialEndsAfterDays != null ? now + p.trialEndsAfterDays * DAY : null,
+        sunset: !!p.sunset,
+        minorityOpinions: (p.minorityOpinions || []).map(function (o) {
+          return { id: o.id, author: o.author, text: o.text, at: now - (o.daysAgo || 0) * DAY, endorses: (o.endorses || []).slice() };
+        }),
+        responses: (p.responses || []).map(function (r) {
+          return { opinionId: r.opinionId, responder: r.responder, text: r.text, at: now - (r.daysAgo || 0) * DAY };
+        }),
+        forecasts: (p.forecasts || []).map(function (f, i) {
+          return { id: f.id || (p.id + '-f' + (i + 1)), actor: f.actor, claim: f.claim, at: now - (f.daysAgo || 0) * DAY };
+        })
       };
     });
     var comments = {};
@@ -125,7 +147,10 @@
 
   function load() {
     var saved = store.read('state', null);
-    if (saved && saved.life && saved.chat && saved.council && saved.ledger) return saved;
+    if (saved && saved.life && saved.chat && saved.council && saved.ledger) {
+      if (Array.isArray(saved.council.proposals)) saved.council.proposals.forEach(normalizeProposal);
+      return saved;
+    }
     var init = buildInitial();
     store.write('state', init);
     return init;
@@ -311,7 +336,56 @@
     var forOk = v['for'] >= minFor;
     return { valid: valid, total: total, ratio: ratio, ratioNeeded: ratioNeeded, minFor: minFor, minVoters: minVoters, ratioOk: ratioOk, votersOk: votersOk, forOk: forOk, met: ratioOk && votersOk && forOk };
   }
-  function statusOf(p) { return p.phase === 'closed' ? (p.outcome || 'opinion') : p.phase; }
+  function statusOf(p) {
+    if (p.phase !== 'closed') return p.phase;
+    if (p.outcome === 'passed' && p.trialEndsAt && Date.now() >= p.trialEndsAt) return 'review';
+    return p.outcome || 'opinion';
+  }
+  function normalizeProposal(p) {
+    if (!TRACKS[p.kind]) p.kind = KIND_BY_CAT[p.category] || 'value';
+    if (!Array.isArray(p.minorityOpinions)) p.minorityOpinions = [];
+    if (!Array.isArray(p.responses)) p.responses = [];
+    if (!Array.isArray(p.forecasts)) p.forecasts = [];
+    if (p.metric == null) p.metric = '';
+    if (p.scope == null) p.scope = '';
+    if (p.rollback == null) p.rollback = '';
+    if (p.trialDays == null) p.trialDays = 0;
+    if (p.trialEndsAt === undefined) p.trialEndsAt = null;
+    if (p.sunset === undefined) p.sunset = false;
+    return p;
+  }
+  function kindOf(p) { return p && TRACKS[p.kind] ? p.kind : (KIND_BY_CAT[p && p.category] || 'value'); }
+  function defaultTrialDays(cat) { return cat === 'rule' ? 60 : 30; }
+  function needsMetric(p) { var k = kindOf(p); return k === 'fact' || k === 'mixed'; }
+  function needsScope(p) { return kindOf(p) === 'value'; }
+  function objectionThreshold() { return Math.max(1, Math.ceil((state.council.activeParticipants || 0) * OBJ_RATE)); }
+  function hasResponse(p, oid) { return (p.responses || []).some(function (r) { return r.opinionId === oid; }); }
+  function pendingObjections(p) {
+    var th = objectionThreshold();
+    return (p.minorityOpinions || []).filter(function (o) { return (o.endorses || []).length >= th && !hasResponse(p, o.id); });
+  }
+  function voteBlocked(p) {
+    if (p.category === 'params' || p.category === 'tech') return false;
+    return pendingObjections(p).length > 0;
+  }
+  function trialLeftDays(p) { return p.trialEndsAt ? Math.ceil((p.trialEndsAt - Date.now()) / DAY) : null; }
+  function trialBadge(p) {
+    if (!p.trialEndsAt) return '';
+    var left = trialLeftDays(p);
+    if (left <= 0) return '<span class="trial-tag trial-expired">试点已到期 · 待复核</span>';
+    return '<span class="trial-tag">试点剩余 ' + left + ' 天</span>';
+  }
+  function pilotHtml(p) {
+    if (p.phase === 'closed' && p.outcome === 'passed' && p.trialEndsAt) {
+      var left = trialLeftDays(p);
+      var head = left > 0
+        ? '试点中：至 ' + kit.fmtDate(p.trialEndsAt) + '，剩余 ' + left + ' 天；到期自动失效，延续须重新确认。'
+        : '试点已于 ' + kit.fmtDate(p.trialEndsAt) + ' 到期，自动转入复核；继续须重新确认，不达标即回滚。';
+      return '<div class="field pilot-field' + (left > 0 ? '' : ' pilot-expired') + '"><h4>试点与日落</h4><p>' + esc(head) + '</p></div>';
+    }
+    if (p.trialDays) return '<div class="field"><h4>试点与日落</h4><p>通过后先试点 ' + p.trialDays + ' 天（到期自动失效，延续须重新确认）。</p></div>';
+    return '';
+  }
   function deadlineText(p) {
     if (p.phase === 'closed') return '已截止';
     var d = Math.ceil((p.deadline - Date.now()) / DAY);
@@ -789,10 +863,13 @@
       var t = tally(p);
       var wf = Math.round(p.votes['for'] / Math.max(t.total, 1) * 100);
       var wa = Math.round(p.votes.against / Math.max(t.total, 1) * 100);
+      var kind = kindOf(p);
       return '<article class="card proposal-card" data-action="open-proposal" data-id="' + p.id + '">' +
         '<div class="card-top"><span class="pill pill-' + meta.cls + '">' + esc(meta.label) + '</span>' +
           '<span class="cat-tag">' + esc(CATS[p.category].label) + '</span>' +
           '<span class="deadline">' + esc(deadlineText(p)) + '</span></div>' +
+        '<div class="tag-row"><span class="track-tag track-' + kind + '">' + esc(TRACKS[kind].label) + '</span>' +
+          (voteBlocked(p) ? '<span class="warn-tag">异议待回应</span>' : '') + trialBadge(p) + '</div>' +
         '<h3>' + esc(p.title) + '</h3>' +
         '<p class="byline">' + esc(p.author) + ' · ' + esc(kit.fmtDate(p.createdAt)) + ' · 讨论 ' + ((state.council.comments[p.id] || []).length) + ' 条</p>' +
         (p.phase !== 'discuss' ? '<div class="bar"><i class="bar-for" style="width:' + wf + '%"></i><i class="bar-against" style="width:' + wa + '%"></i></div>' +
@@ -801,7 +878,7 @@
     }).join('') || '<p class="empty">这个类别下还没有提案。</p>';
 
     return '<main class="page">' +
-      '<div class="page-head"><h1>议事</h1><p>公开提案、公开讨论、一人一票；贡献多少不增加表决票数。正式身份系统建立前，线上表决仅为试运行记录。</p></div>' +
+      '<div class="page-head"><h1>议事</h1><p>公开提案、公开讨论、一人一票；贡献多少不增加表决票数。投票定取舍，证据定事实，记分定发言权；试点到期自动失效。</p></div>' +
       '<div class="chip-row">' + chips + '<button class="btn btn-primary btn-sm push-right" data-action="nav" data-page="proposal-new">发起提案</button></div>' +
       '<div class="list">' + cards + '</div>' +
       '</main>';
@@ -816,9 +893,16 @@
     var t = tally(p);
     var myVote = state.council.myVotes[p.id] || null;
     var comments = state.council.comments[p.id] || [];
+    var kind = kindOf(p);
+    var blocked = voteBlocked(p);
     var commentHtml = comments.map(function (c) {
       return '<div class="comment"><div class="comment-head"><b>' + esc(c.author) + '</b><span>' + esc(kit.fmtDate(c.at)) + '</span></div><p>' + esc(c.text) + '</p></div>';
     }).join('') || '<p class="empty">还没有讨论，来说第一句。</p>';
+
+    var blockNotice = blocked
+      ? '<div class="objection-block">存在 ' + pendingObjections(p).length + ' 项未回应的门槛异议，提案人须先逐条回应，才能' +
+        (p.phase === 'vote' ? '继续表决' : '进入表决') + '。</div>'
+      : '';
 
     var votePanel = '';
     if (p.category === 'tech') {
@@ -829,14 +913,21 @@
         (p.phase === 'closed' ? '' : '<div class="vote-row">' + voteButtons(p, myVote) + '</div>') +
         '<p class="muted small">当前意见：赞成 ' + p.votes['for'] + ' · 反对 ' + p.votes.against + ' · 弃权 ' + p.votes.abstain + '</p></section>';
     } else if (p.phase === 'discuss') {
-      votePanel = '<section class="card block"><h2 class="block-title">讨论阶段</h2><p class="muted">普通提案至少公开讨论 7 个自然日，涉及社区规则至少 14 天；讨论结束后由维护者确认是否进入表决。</p></section>';
+      votePanel = '<section class="card block"><h2 class="block-title">讨论阶段</h2><p class="muted">普通提案至少公开讨论 7 个自然日，涉及社区规则至少 14 天；讨论结束后由维护者确认是否进入表决。</p>' +
+        blockNotice +
+        (needsMetric(p) && !p.metric ? '<div class="objection-block">缺少可证伪指标与复算方式：只能继续讨论，不进入表决。</div>' : '') +
+        (needsScope(p) && !p.scope ? '<div class="objection-block">缺少受影响范围与替代选项：须补充后再进入表决。</div>' : '') +
+        '<button class="btn btn-ghost btn-sm" data-action="start-vote" data-id="' + p.id + '">演示：模拟维护者初审通过 → 进入表决</button></section>';
     } else {
       var wf = Math.round(p.votes['for'] / Math.max(t.total, 1) * 100);
       var wa = Math.round(p.votes.against / Math.max(t.total, 1) * 100);
+      var outcomeMsg = st === 'passed' ? '试运行结论仅作社区记录，不构成法定表决。'
+        : (st === 'review' ? '试点到期，自动转入复核；继续须重新确认，不达标则回滚。' : '试运行结论仅作社区记录，不构成法定表决。');
       votePanel = '<section class="card block"><h2 class="block-title">' + (p.phase === 'vote' ? '表决中' : '表决结果') + '</h2>' +
         '<p class="muted">' + (p.category === 'rule' ? '社区规则：有效票 2/3 赞成，且赞成不少于 7 票。' : '普通决议：有效票简单多数，且赞成不少于 5 票。') +
         ' 参与人数须不少于近 30 日实质参与者的 20%（当前 ' + t.minVoters + ' 人）。一人一票，可改票，弃权不计入赞成或反对。</p>' +
-        (p.phase === 'vote' ? '<div class="vote-row">' + voteButtons(p, myVote) + '</div>' : '') +
+        blockNotice +
+        (p.phase === 'vote' ? '<div class="vote-row">' + voteButtons(p, myVote, blocked) + '</div>' : '') +
         '<div class="bar"><i class="bar-for" style="width:' + wf + '%"></i><i class="bar-against" style="width:' + wa + '%"></i></div>' +
         '<div class="bar-legend"><span>赞成 ' + p.votes['for'] + '</span><span>反对 ' + p.votes.against + '</span><span>弃权 ' + p.votes.abstain + '</span></div>' +
         '<div class="progress">' +
@@ -844,29 +935,86 @@
           progRow('参与人数', t.total + ' / 至少 ' + t.minVoters, t.votersOk) +
           progRow('赞成率（有效票）', Math.round(t.ratio * 100) + '% / 需要 ' + Math.round(t.ratioNeeded * 100) + '%', t.ratioOk) +
         '</div>' +
-        (p.phase === 'vote' ? '<button class="btn btn-ghost btn-sm" data-action="close-proposal" data-id="' + p.id + '">演示：模拟截止计票</button>' : '') +
-        (p.phase === 'closed' ? '<div class="outcome outcome-' + meta.cls + '"><strong>' + esc(meta.label) + '</strong><p>试运行结论仅作社区记录，不构成法定表决。</p></div>' : '') +
+        (p.phase === 'vote' ? '<button class="btn btn-ghost btn-sm' + (blocked ? ' is-disabled' : '') + '"' + (blocked ? ' disabled' : '') + ' data-action="close-proposal" data-id="' + p.id + '">演示：模拟截止计票</button>' : '') +
+        (p.phase === 'closed' ? '<div class="outcome outcome-' + meta.cls + '"><strong>' + esc(meta.label) + '</strong><p>' + esc(outcomeMsg) + '</p></div>' : '') +
         '</section>';
     }
+
+    var metricHint = needsMetric(p) ? '（本轨道必填）' : '';
+    var scopeHint = needsScope(p) ? '（本轨道必填）' : '';
 
     return '<main class="page detail">' +
       '<button class="back-btn" data-action="nav" data-page="council">← 议事</button>' +
       '<div class="card detail-card">' +
         '<div class="card-top"><span class="pill pill-' + meta.cls + '">' + esc(meta.label) + '</span><span class="cat-tag">' + esc(cat.label) + '</span><span class="deadline">' + esc(deadlineText(p)) + '</span></div>' +
+        '<div class="tag-row"><span class="track-tag track-' + kind + '">' + esc(TRACKS[kind].label) + '</span>' +
+          '<span class="track-note">' + esc(TRACKS[kind].note) + '</span>' + trialBadge(p) + '</div>' +
         '<h1>' + esc(p.title) + '</h1><p class="byline">提案人 ' + esc(p.author) + ' · ' + esc(kit.fmtDate(p.createdAt)) + '</p>' +
-        '<p class="cat-desc">' + esc(cat.desc) + '</p>' +
+        '<p class="cat-desc">' + esc(TRACKS[kind].desc) + '</p>' +
         field('要解决的问题', p.problem) + field('目标与方案', p.solution) + field('影响、风险与对策', p.risk) + field('如何判断效果、何时复盘', p.review) +
+        fieldBox('可证伪指标与复算方式' + metricHint, p.metric, needsMetric(p) ? '未填写：只能作为讨论，不进入表决。' : '未填写（可选）。') +
+        (needsScope(p) || p.scope ? fieldBox('受影响范围与替代选项' + scopeHint, p.scope, '未填写：求同轨须说明谁受影响、有哪些替代选项。') : '') +
+        fieldBox('回滚触发条件', p.rollback, '未填写：默认按「复核不达标即回滚并重新公开讨论」。') +
+        pilotHtml(p) +
       '</div>' + votePanel +
+      renderObjections(p) + renderForecasts(p) +
       '<section class="card block"><h2 class="block-title">讨论（' + comments.length + '）</h2><div class="comments">' + commentHtml + '</div>' +
         '<div class="comment-form"><textarea id="comment-input" rows="2" maxlength="240" placeholder="说说你的理由：支持、反对，或者一个被忽略的风险"></textarea>' +
         '<button class="btn btn-primary btn-sm" data-action="comment-proposal" data-id="' + p.id + '">发表（贡献 +1 预演）</button></div></section>' +
       '</main>';
   }
 
-  function voteButtons(p, myVote) {
+  function fieldBox(title, text, emptyHint) {
+    return '<div class="field"><h4>' + esc(title) + '</h4><p' + (text ? '' : ' class="muted"') + '>' + esc(text || emptyHint) + '</p></div>';
+  }
+
+  function renderObjections(p) {
+    var th = objectionThreshold();
+    var list = (p.minorityOpinions || []).map(function (o) {
+      var endorses = o.endorses || [];
+      var met = endorses.length >= th;
+      var answered = hasResponse(p, o.id);
+      var mine = endorses.indexOf(state.nickname) >= 0;
+      var resps = (p.responses || []).filter(function (r) { return r.opinionId === o.id; });
+      var respHtml = resps.map(function (r) {
+        return '<div class="objection-resp"><b>提案人回应 · ' + esc(r.responder) + '</b><p>' + esc(r.text) + '</p><span>' + esc(kit.fmtDate(r.at)) + '</span></div>';
+      }).join('');
+      var stateTag = answered ? '<em class="obj-state done">已回应</em>' : (met ? '<em class="obj-state pending">已达标 · 待回应</em>' : '<em class="obj-state">未达门槛</em>');
+      var endorseBtn = (!answered && !mine)
+        ? '<button class="btn btn-ghost btn-xs" data-action="endorse-objection" data-id="' + p.id + '" data-oid="' + o.id + '">附议</button>' : '';
+      var respForm = (met && !answered && p.phase !== 'closed')
+        ? '<div class="objection-resp-form"><textarea id="resp-' + o.id + '" rows="2" maxlength="200" placeholder="逐条回应：接受哪部分、为什么不接受、依据是什么"></textarea>' +
+          '<button class="btn btn-primary btn-xs" data-action="respond-objection" data-id="' + p.id + '" data-oid="' + o.id + '">提案人回应（贡献 +1 预演）</button></div>' : '';
+      return '<div class="objection-row' + (met && !answered ? ' is-pending' : '') + '">' +
+        '<div class="objection-head"><b>' + esc(o.author) + '</b>' + stateTag +
+          '<span class="obj-endorse">附议 ' + endorses.length + ' / 门槛 ' + th + '</span>' + endorseBtn + '</div>' +
+        '<p>' + esc(o.text) + '</p>' + respHtml + respForm + '</div>';
+    }).join('') || '<p class="empty">还没有人提出异议。少数派意见与回应会一并留档，不因表决结果删除。</p>';
+    var form = p.phase === 'closed'
+      ? '<p class="muted small">提案已截止，异议与回应继续留档可查。</p>'
+      : '<div class="comment-form"><textarea id="objection-input" rows="2" maxlength="200" placeholder="提出实质性异议：具体理由与依据（达到门槛且未回应前，不得表决）"></textarea>' +
+        '<button class="btn btn-ghost btn-sm" data-action="add-objection" data-id="' + p.id + '">提出异议（贡献 +1 预演）</button></div>';
+    return '<section class="card block"><h2 class="block-title">少数派意见与回应（' + (p.minorityOpinions || []).length + '）</h2>' +
+      '<p class="muted small">实质性异议门槛：有效参与者 5%（当前 ' + state.council.activeParticipants + ' 人 → 至少 ' + th + ' 人附议）。达到门槛的异议，提案人须逐条回应；未回应前不得进入或继续表决。异议不因结果被删除，也不因提出异议被处罚。</p>' +
+      '<div class="objection-list">' + list + '</div>' + form + '</section>';
+  }
+
+  function renderForecasts(p) {
+    var list = (p.forecasts || []).map(function (f) {
+      return '<li><b>' + esc(f.actor) + '</b><span>' + esc(f.claim) + '</span><em>' + esc(kit.fmtDate(f.at)) + '</em></li>';
+    }).join('') || '<li class="muted">还没有人事前登记判断。</li>';
+    var form = p.phase === 'closed' ? '' :
+      '<div class="comment-form"><textarea id="forecast-input" rows="2" maxlength="120" placeholder="事前写下可证伪的判断，例如：试点 30 天内 X 指标低于 Y"></textarea>' +
+      '<button class="btn btn-ghost btn-sm" data-action="add-forecast" data-id="' + p.id + '">登记判断（贡献 +1 预演）</button></div>';
+    return '<section class="card block"><h2 class="block-title">事前判断登记（记分定发言权，不加票）</h2>' +
+      '<p class="muted small">到期按公开指标校准，命中率与校准度只兑换「被咨询、优先发言、复核候选」的机会，绝不增加表决票；不参与记分也不影响分账资格。</p>' +
+      '<ul class="forecast-list">' + list + '</ul>' + form + '</section>';
+  }
+
+  function voteButtons(p, myVote, disabled) {
     return [{ key: 'for', label: '赞成' }, { key: 'against', label: '反对' }, { key: 'abstain', label: '弃权' }].map(function (o) {
       var on = myVote === o.key ? ' on on-' + o.key : '';
-      return '<button class="vote-btn' + on + '" data-action="vote" data-id="' + p.id + '" data-vote="' + o.key + '">' + o.label + (myVote === o.key ? ' ✓' : '') + '</button>';
+      return '<button class="vote-btn' + on + (disabled ? ' is-disabled' : '') + '"' + (disabled ? ' disabled' : '') + ' data-action="vote" data-id="' + p.id + '" data-vote="' + o.key + '">' + o.label + (myVote === o.key ? ' ✓' : '') + '</button>';
     }).join('');
   }
   function progRow(label, value, ok) {
@@ -879,16 +1027,21 @@
       return '<option value="' + k + '">' + esc(CATS[k].label) + ' — ' + esc(CATS[k].desc) + '</option>';
     }).join('');
     return '<main class="page"><button class="back-btn" data-action="nav" data-page="council">← 议事</button>' +
-      '<div class="page-head"><h1>发起提案</h1><p>提案应包含：问题与现状、目标与方案、影响与风险、如何复盘。发起后进入讨论阶段（贡献 +3 预演）。</p></div>' +
+      '<div class="page-head"><h1>发起提案</h1><p>提案应包含：问题与现状、目标与方案、影响与风险、如何复盘，以及本轨道必填的分轨字段。发起后进入讨论阶段（贡献 +3 预演）。</p></div>' +
       '<section class="card block form">' +
         '<label>标题<input id="f-title" maxlength="60" placeholder="一句话说清要解决什么"></label>' +
-        '<label>类别<select id="f-cat">' + opts + '</select></label>' +
+        '<label>类别（决定轨道）<select id="f-cat">' + opts + '</select></label>' +
+        '<p class="muted small">轨道：产品方向 = 先求真再求同；社区规则 / 分配参数 = 求同轨（投票定取舍）；技术实现 = 求真轨（证据定事实）。</p>' +
         '<label>要解决的问题<textarea id="f-problem" rows="3" maxlength="400" placeholder="现状是什么、证据是什么"></textarea></label>' +
         '<label>目标与方案<textarea id="f-solution" rows="3" maxlength="400" placeholder="想达到什么、怎么做"></textarea></label>' +
         '<label>影响、风险与对策<textarea id="f-risk" rows="2" maxlength="300" placeholder="谁受影响、可能出什么问题、怎么兜底"></textarea></label>' +
         '<label>如何判断效果、何时复盘<textarea id="f-review" rows="2" maxlength="300" placeholder="看哪几个数、多久复盘一次"></textarea></label>' +
+        '<label>可证伪指标与复算方式（事实类 / 混合类必填）<textarea id="f-metric" rows="2" maxlength="300" placeholder="例如：试点 30 天内 Y 指标低于 X，数据从哪来、怎么复算"></textarea></label>' +
+        '<label>受影响范围与替代选项（价值类必填）<textarea id="f-scope" rows="2" maxlength="300" placeholder="谁会受影响、有哪些替代选项、是否触及权利底线"></textarea></label>' +
+        '<label>试点天数（通过后到期自动失效；留空默认 30 天，规则类 60 天）<input id="f-trial" type="number" min="1" max="365" placeholder="30"></label>' +
+        '<label>回滚触发条件<textarea id="f-rollback" rows="2" maxlength="200" placeholder="什么情况下自动回滚或转入复核"></textarea></label>' +
         '<button class="btn btn-primary" data-action="submit-proposal">提交提案</button>' +
-        '<p class="muted small">提案不越过项目红线：不发币、不搞多级分销、不设资金池、不碰税务红线；涉及分配参数、成员权利、真实资金的提案只作建议，须经合规评估。</p>' +
+        '<p class="muted small">提案不越过项目红线：不发币、不搞多级分销、不设资金池、不碰税务红线；涉及分配参数、成员权利、真实资金的提案只作建议，须经合规评估。事实类 / 混合类缺可证伪指标只能讨论，不进入表决。</p>' +
       '</section></main>';
   }
 
@@ -1018,6 +1171,14 @@
           '<li>成员资格不可转让、不可交易、不承诺收益，不构成证券或出资凭证；</li>' +
           '<li>贡献记录决定贡献分账资格：来自当期真实收入、按贡献计算，可能为零。</li>' +
         '</ul></section>' +
+      '<section class="card block"><h2 class="block-title">决策分轨：投票定取舍，证据定事实，记分定发言权</h2>' +
+        '<ul class="rule-bullets">' +
+          '<li>求真轨（事实 / 技术）：不按票数定对错，先给可证伪指标与复算方式，靠数据与复现检验；缺指标只能讨论，不进入表决；</li>' +
+          '<li>求同轨（价值 / 分配 / 规则）：一人一票决定要不要做，须写清受影响范围与替代选项；</li>' +
+          '<li>先求真再求同（混合提案）：先确定事实、代价与选项集，再投票选方向；不允许用投票宣称某个事实成立；</li>' +
+          '<li>判断记分：事前登记、事后校准，只兑换被咨询、优先发言与复核候选，绝不增加表决票；</li>' +
+          '<li>少数派意见与可逆试点：达到门槛的异议未回应前不得表决；通过的提案先试点，到期自动失效，到期未延续自动转入「试点复核」，不达标回滚。</li>' +
+        '</ul></section>' +
       '<section class="card block"><h2 class="block-title">红线</h2>' +
         '<ul class="rule-bullets">' +
           '<li>不发币、不搞多级分销、不设资金池、不碰税务红线；</li>' +
@@ -1115,6 +1276,11 @@
     if (action === 'vote') { castVote(id, el.getAttribute('data-vote')); return; }
     if (action === 'comment-proposal') { commentProposal(id); return; }
     if (action === 'close-proposal') { closeProposal(id); return; }
+    if (action === 'start-vote') { startProposalVote(id); return; }
+    if (action === 'add-objection') { addObjection(id); return; }
+    if (action === 'endorse-objection') { endorseObjection(id, el.getAttribute('data-oid')); return; }
+    if (action === 'respond-objection') { respondObjection(id, el.getAttribute('data-oid')); return; }
+    if (action === 'add-forecast') { addForecast(id); return; }
     if (action === 'submit-proposal') { submitProposal(); return; }
     if (action === 'ledger-preset') {
       state.ledger.gross = Number(el.getAttribute('data-amount')) || 50000;
@@ -1453,6 +1619,7 @@
   function castVote(id, vote) {
     var p = findProposal(id);
     if (!p || p.phase !== 'vote') return;
+    if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先回应后才能继续表决'); return; }
     var prev = state.council.myVotes[id];
     if (prev === vote) { kit.toast('你已经投过这一票'); return; }
     if (prev) p.votes[prev] -= 1;
@@ -1480,15 +1647,90 @@
   function closeProposal(id) {
     var p = findProposal(id);
     if (!p || p.phase !== 'vote') return;
+    if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先回应后才能计票'); return; }
     p.phase = 'closed';
     if (p.category === 'params') p.outcome = 'opinion';
     else {
       var t = tally(p);
       if (!t.votersOk) p.outcome = 'opinion';
       else p.outcome = t.met ? 'passed' : 'not_passed';
+      if (p.outcome === 'passed') startPilot(p);
     }
     save();
     kit.toast('已模拟截止并计票');
+    render();
+  }
+
+  function startProposalVote(id) {
+    var p = findProposal(id);
+    if (!p || p.phase !== 'discuss') return;
+    if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先逐条回应后才能进入表决'); return; }
+    if (needsMetric(p) && !p.metric) { kit.toast('缺少可证伪指标与复算方式，只能继续讨论'); return; }
+    if (needsScope(p) && !p.scope) { kit.toast('缺少受影响范围与替代选项，须补充后再进入表决'); return; }
+    p.phase = 'vote';
+    p.deadline = Date.now() + 7 * DAY;
+    save();
+    kit.toast('已进入表决阶段（演示）');
+    render();
+  }
+
+  function startPilot(p) {
+    var days = p.trialDays || defaultTrialDays(p.category);
+    p.trialDays = days;
+    p.trialEndsAt = Date.now() + days * DAY;
+    p.sunset = true;
+    if (!p.rollback) p.rollback = '复核不达标即回滚并重新公开讨论';
+  }
+
+  function addObjection(id) {
+    var p = findProposal(id);
+    if (!p || p.phase === 'closed') return;
+    var text = val('objection-input');
+    if (text.length < 6) { kit.toast('异议请至少写 6 个字，说清具体理由与依据'); return; }
+    p.minorityOpinions.push({ id: p.id + '-o' + Date.now(), author: state.nickname, text: text.slice(0, 200), at: Date.now(), endorses: [state.nickname] });
+    addContrib('提出实质性异议：' + p.title.slice(0, 12), 1, 'council');
+    save();
+    kit.toast('异议已记录（贡献 +1 预演）');
+    render();
+  }
+
+  function endorseObjection(id, oid) {
+    var p = findProposal(id);
+    if (!p) return;
+    var o = null;
+    p.minorityOpinions.forEach(function (x) { if (x.id === oid) o = x; });
+    if (!o) return;
+    if (o.endorses.indexOf(state.nickname) >= 0) { kit.toast('你已经附议过了'); return; }
+    if (hasResponse(p, oid)) { kit.toast('这条异议已回应，无需再附议'); return; }
+    o.endorses.push(state.nickname);
+    addContrib('附议实质性异议', 1, 'council');
+    save();
+    kit.toast('已附议（' + o.endorses.length + ' / 门槛 ' + objectionThreshold() + '，贡献 +1 预演）');
+    render();
+  }
+
+  function respondObjection(id, oid) {
+    var p = findProposal(id);
+    if (!p) return;
+    if (hasResponse(p, oid)) { kit.toast('这条异议已经回应过了'); return; }
+    var text = val('resp-' + oid);
+    if (text.length < 2) { kit.toast('回应请至少写 2 个字：接受哪部分、为什么不接受、依据是什么'); return; }
+    p.responses.push({ opinionId: oid, responder: state.nickname, text: text.slice(0, 200), at: Date.now() });
+    addContrib('回应门槛异议', 1, 'council');
+    save();
+    kit.toast('已逐条回应异议（贡献 +1 预演）');
+    render();
+  }
+
+  function addForecast(id) {
+    var p = findProposal(id);
+    if (!p || p.phase === 'closed') return;
+    var text = val('forecast-input');
+    if (text.length < 6) { kit.toast('判断请至少写 6 个字，写成可被证伪的形式'); return; }
+    p.forecasts.push({ id: p.id + '-f' + Date.now(), actor: state.nickname, claim: text.slice(0, 120), at: Date.now() });
+    addContrib('登记事前判断', 1, 'council');
+    save();
+    kit.toast('判断已登记：只用于事后校准，不加票（贡献 +1 预演）');
     render();
   }
 
@@ -1497,11 +1739,26 @@
     var problem = val('f-problem'), solution = val('f-solution');
     var risk = val('f-risk'), review = val('f-review');
     if (!title || !problem || !solution || !risk || !review) { kit.toast('请把五栏都填写完整'); return; }
+    var metric = val('f-metric'), scope = val('f-scope'), rollback = val('f-rollback'), trialRaw = val('f-trial');
+    var kind = KIND_BY_CAT[cat] || 'value';
+    if ((kind === 'fact' || kind === 'mixed') && !metric) {
+      kit.toast('求真轨 / 先求真再求同的提案须先填可证伪指标与复算方式，缺失只能讨论、不得发布');
+      return;
+    }
+    if (kind === 'value' && !scope) { kit.toast('求同轨提案须填写受影响范围与替代选项'); return; }
+    var trialDays = defaultTrialDays(cat);
+    if (trialRaw) {
+      trialDays = parseInt(trialRaw, 10);
+      if (isNaN(trialDays) || trialDays < 1 || trialDays > 365) { kit.toast('试点天数请填 1–365 之间的整数'); return; }
+    }
     var now = Date.now();
     var p = {
       id: 'u' + now, title: title.slice(0, 60), category: cat, author: state.nickname,
       phase: 'discuss', outcome: null, votes: { 'for': 0, against: 0, abstain: 0 },
       problem: problem.slice(0, 400), solution: solution.slice(0, 400), risk: risk.slice(0, 300), review: review.slice(0, 300),
+      kind: kind, metric: metric.slice(0, 300), scope: scope.slice(0, 300), rollback: rollback.slice(0, 200),
+      trialDays: trialDays, trialEndsAt: null, sunset: false,
+      minorityOpinions: [], responses: [], forecasts: [],
       createdAt: now, deadline: now + (cat === 'rule' ? 14 : 7) * DAY
     };
     state.council.proposals.unshift(p);

@@ -548,3 +548,44 @@ button { cursor: pointer; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 .cg-compliance { padding: 0 16px; }
+
+/* ---------- 治理分轨 / 少数派异议 / 可逆试点（治理决策精度 P1） ---------- */
+.tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 4px 0 8px; }
+.track-tag { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.track-fact { background: #e7f0fb; color: #235a94; }
+.track-value { background: #fdf0e8; color: #a04a1c; }
+.track-mixed { background: var(--green-soft); color: var(--green-dark); }
+.track-note { font-size: 11px; color: var(--ink-3); }
+.warn-tag { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--red-soft); color: var(--red); }
+.trial-tag { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--yellow-soft); color: #7a5f14; }
+.trial-tag.trial-expired { background: var(--red-soft); color: var(--red); }
+.pill-review { background: var(--yellow-soft); color: #7a5f14; }
+.outcome-review { background: var(--yellow-soft); color: #7a5f14; }
+.pilot-field { background: var(--green-soft); border-radius: 12px; padding: 10px 12px; border-top: none; margin-top: 10px; }
+.pilot-field.pilot-expired { background: var(--yellow-soft); }
+.vote-btn[disabled], .btn[disabled], .is-disabled { opacity: .5; cursor: not-allowed; }
+.objection-block { margin: 8px 0; padding: 9px 12px; border-radius: 12px; background: var(--red-soft); color: #8f2f1f; font-size: 12.5px; line-height: 1.6; font-weight: 600; }
+.objection-list { display: flex; flex-direction: column; gap: 8px; }
+.objection-row { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); }
+.objection-row.is-pending { border-color: #e9b8ae; background: #fdf6f4; }
+.objection-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
+.objection-head b { font-weight: 700; }
+.obj-state { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #eef0ec; color: var(--ink-2); }
+.obj-state.pending { background: var(--red-soft); color: var(--red); }
+.obj-state.done { background: #e3f3ea; color: #14603f; }
+.obj-endorse { font-size: 11px; color: var(--ink-2); }
+.objection-row p { margin: 6px 0 0; font-size: 13px; line-height: 1.65; }
+.objection-resp { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--green-soft); font-size: 12.5px; line-height: 1.6; }
+.objection-resp b { display: block; font-size: 11.5px; color: var(--green-dark); margin-bottom: 3px; }
+.objection-resp p { margin: 0 0 3px; font-size: 12.5px; }
+.objection-resp span { font-size: 10.5px; color: var(--ink-3); }
+.objection-resp-form { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.objection-resp-form textarea { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; background: var(--card); outline: none; resize: vertical; font-family: inherit; color: inherit; }
+.forecast-list { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.forecast-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12.5px; line-height: 1.55; padding: 7px 10px; border-radius: 10px; background: var(--bg); }
+.forecast-list li b { font-size: 12px; color: var(--green-dark); }
+.forecast-list li span { flex: 1 1 100%; order: 3; color: var(--ink); }
+.forecast-list li em { font-style: normal; font-size: 10.5px; color: var(--ink-3); }
+.forecast-list li.muted { display: block; color: var(--ink-3); background: none; padding: 0; }
+.btn-xs { padding: 4px 9px; border-radius: 9px; font-size: 11.5px; font-weight: 700; border: none; cursor: pointer; }
+.btn-ghost.btn-xs { background: var(--green-soft); color: var(--green-dark); }
