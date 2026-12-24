@@ -33,6 +33,8 @@ var MAX_BODY = 2 * 1024 * 1024;
 var SMS_TTL_MS = 5 * 60 * 1000;
 var SMS_RESEND_MS = 60 * 1000;
 var SMS_MAX_ATTEMPTS = 5;
+var ADMIN_MAX_FAILS = 5; /* 同一 IP 连续口令错误上限 */
+var ADMIN_LOCK_WINDOW_MS = 10 * 60 * 1000; /* 锁定时长：10 分钟 */
 var PHONE_RE = /^1[3-9]\d{9}$/;
 var MERCHANT_CATEGORIES = ['小店零售', '餐饮生鲜', '手作文创', '生活服务', '其他'];
 var REPORT_TYPES = ['message', 'user', 'product', 'experience'];
@@ -167,6 +169,7 @@ function createServer(store, options) {
   var exposeDev = options.devExposeCode != null ? options.devExposeCode : (sender.dev && process.env.CG_SMS_DEV_EXPOSE !== '0');
   var baseHeaders = corsHeaders(options);
   var adminToken = options.adminToken || process.env.CG_ADMIN_TOKEN || crypto.randomBytes(12).toString('hex');
+  var adminFails = new Map();
   var payProvider = options.paymentProvider || payments.createProvider({
     provider: options.payProvider, webhookUrl: options.payWebhookUrl, webhookToken: options.payWebhookToken, publicUrl: options.payPublicUrl
   });
@@ -193,7 +196,8 @@ function createServer(store, options) {
       return readBody(req, function (err, body) {
         if (err) return sendJson(res, 400, { error: err.error }, baseHeaders);
         var result = store.authDevice(body.deviceId, body.name);
-        return sendJson(res, 200, { protocol: protocol.PROTOCOL_VERSION, token: result.token, user: result.user }, baseHeaders);
+        var member = store.ensureMember(result.user);
+        return sendJson(res, 200, { protocol: protocol.PROTOCOL_VERSION, token: result.token, user: result.user, member: member }, baseHeaders);
       });
     }
 
@@ -240,7 +244,8 @@ function createServer(store, options) {
         }
         store.clearSmsCode(phone);
         var result = store.authPhone(phone, typeof body.name === 'string' ? body.name.trim() : '');
-        return sendJson(res, 200, { protocol: protocol.PROTOCOL_VERSION, token: result.token, user: result.user }, baseHeaders);
+        var member = store.ensureMember(result.user);
+        return sendJson(res, 200, { protocol: protocol.PROTOCOL_VERSION, token: result.token, user: result.user, member: member }, baseHeaders);
       });
     }
 
@@ -295,8 +300,27 @@ function createServer(store, options) {
     /* ---------- 审核后台（人工查看与处置；请求头 X-Admin-Token） ---------- */
 
     if (pathname.indexOf('/v1/admin/') === 0) {
+      var ipKey = (req.socket && req.socket.remoteAddress) || 'unknown';
+      var nowAdm = Date.now();
+      var failRec = adminFails.get(ipKey);
+      if (failRec && nowAdm - failRec.firstAt > ADMIN_LOCK_WINDOW_MS) { adminFails.delete(ipKey); failRec = null; }
+      if (failRec && failRec.count >= ADMIN_MAX_FAILS) {
+        return sendJson(res, 429, { error: '口令尝试次数过多，请稍后再试', retryAfter: Math.ceil((ADMIN_LOCK_WINDOW_MS - (nowAdm - failRec.firstAt)) / 1000) }, baseHeaders);
+      }
       var givenToken = req.headers['x-admin-token'] || ((req.headers.authorization || '').indexOf('Bearer ') === 0 ? req.headers.authorization.slice(7).trim() : '');
-      if (!givenToken || givenToken !== adminToken) return sendJson(res, 401, { error: '需要管理员口令（X-Admin-Token）' }, baseHeaders);
+      if (!givenToken || givenToken !== adminToken) {
+        if (!failRec) failRec = { count: 0, firstAt: nowAdm };
+        failRec.count += 1;
+        adminFails.set(ipKey, failRec);
+        try { store.addAudit({ action: 'admin.login_fail', targetId: ipKey, detail: '第 ' + failRec.count + ' 次口令错误' }); } catch (e) { /* 忽略 */ }
+        return sendJson(res, 401, { error: '需要管理员口令（X-Admin-Token）' }, baseHeaders);
+      }
+      adminFails.delete(ipKey);
+
+      if (req.method === 'POST' && pathname === '/v1/admin/login') {
+        var loginRec = store.addAudit({ action: 'admin.login', targetId: ipKey, detail: str(req.headers['user-agent'] || '', 80) });
+        return sendJson(res, 200, { ok: true, at: loginRec.at }, baseHeaders);
+      }
 
       if (req.method === 'GET' && pathname === '/v1/admin/overview') {
         return sendJson(res, 200, Object.assign({ sensitiveWords: safety.words(), payProvider: payProvider.name }, store.adminOverview()), baseHeaders);
@@ -361,7 +385,10 @@ function createServer(store, options) {
       if (store.isUserBanned(me.userId)) return sendJson(res, 403, { error: '账号已被限制使用，如有异议请联系管理员', code: 'banned' }, baseHeaders);
 
       if (req.method === 'GET' && pathname === '/v1/me') {
-        return sendJson(res, 200, { user: { userId: me.userId, name: me.name, phoneMasked: me.phoneMasked || null } }, baseHeaders);
+        return sendJson(res, 200, {
+          user: { userId: me.userId, name: me.name, phoneMasked: me.phoneMasked || null },
+          member: store.ensureMember(store.getUser(me.userId) || me)
+        }, baseHeaders);
       }
 
       if (req.method === 'POST' && pathname === '/v1/me') {
@@ -503,6 +530,73 @@ function createServer(store, options) {
           if (!body.chatId) return sendJson(res, 400, { error: 'chatId required' }, baseHeaders);
           if (!store.isMember(String(body.chatId), me.userId)) return sendJson(res, 403, { error: 'not a member' }, baseHeaders);
           return sendJson(res, 200, store.markRead(me.userId, String(body.chatId), body.upToSeq), baseHeaders);
+        });
+      }
+
+      /* ---------- 议事（服务端：提案 / 讨论 / 一人一票） ---------- */
+
+      if (req.method === 'GET' && pathname === '/v1/council/proposals') {
+        return sendJson(res, 200, { proposals: store.listProposals(me.userId), activeParticipants: store.countMembers() }, baseHeaders);
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/council/proposals') {
+        return readBody(req, function (err, body) {
+          if (err) return sendJson(res, 400, { error: err.error }, baseHeaders);
+          var title = String(body.title || '').trim();
+          if (title.length < 2 || title.length > 60) return sendJson(res, 400, { error: '标题长度 2-60 个字' }, baseHeaders);
+          var category = ['product', 'rule', 'tech', 'params'].indexOf(body.category) >= 0 ? body.category : 'product';
+          var problem = String(body.problem || '').trim(), solution = String(body.solution || '').trim();
+          var risk = String(body.risk || '').trim(), review = String(body.review || '').trim();
+          if (problem.length < 2 || solution.length < 2 || risk.length < 2 || review.length < 2) {
+            return sendJson(res, 400, { error: '请把问题、方案、风险、复盘四栏都填写完整' }, baseHeaders);
+          }
+          var sens = safety.checkText([title, problem, solution, risk, review, body.metric, body.scope, body.rollback]);
+          if (!sens.ok) return sendJson(res, 400, { error: sens.error, code: 'sensitive' }, baseHeaders);
+          var trialDays = body.trialDays != null && body.trialDays !== '' ? parseInt(body.trialDays, 10) : null;
+          if (trialDays != null && (isNaN(trialDays) || trialDays < 1 || trialDays > 365)) return sendJson(res, 400, { error: '试点天数需为 1-365 的整数' }, baseHeaders);
+          var r = store.createProposal(me, {
+            title: title, category: category, problem: str(problem, 400), solution: str(solution, 400), risk: str(risk, 300), review: str(review, 300),
+            metric: str(body.metric, 300), scope: str(body.scope, 300), rollback: str(body.rollback, 200), trialDays: trialDays
+          });
+          return sendJson(res, 200, { proposal: r.proposal }, baseHeaders);
+        });
+      }
+
+      if (req.method === 'GET' && pathname === '/v1/council/proposal') {
+        var pid = str(parsed.query.proposalId, 64);
+        var prop = store.getProposal(pid, me.userId);
+        if (!prop) return sendJson(res, 404, { error: 'proposal not found' }, baseHeaders);
+        return sendJson(res, 200, { proposal: prop, comments: store.listProposalComments(pid), activeParticipants: store.countMembers() }, baseHeaders);
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/council/vote') {
+        return readBody(req, function (err, body) {
+          if (err) return sendJson(res, 400, { error: err.error }, baseHeaders);
+          var r = store.voteProposal(me.userId, str(body.proposalId, 64), String(body.choice || ''));
+          if (r.error) return sendJson(res, r.error === 'proposal not found' ? 404 : 409, { error: r.error }, baseHeaders);
+          return sendJson(res, 200, { proposal: r.proposal, duplicate: !!r.duplicate, changed: !!r.changed }, baseHeaders);
+        });
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/council/comment') {
+        return readBody(req, function (err, body) {
+          if (err) return sendJson(res, 400, { error: err.error }, baseHeaders);
+          var text = String(body.text || '').trim();
+          if (text.length < 2 || text.length > 240) return sendJson(res, 400, { error: '讨论内容长度 2-240 个字' }, baseHeaders);
+          var sens = safety.checkText(text);
+          if (!sens.ok) return sendJson(res, 400, { error: sens.error, code: 'sensitive' }, baseHeaders);
+          var r = store.commentProposal(me, str(body.proposalId, 64), text);
+          if (r.error) return sendJson(res, 404, { error: r.error }, baseHeaders);
+          return sendJson(res, 200, { comment: r.comment }, baseHeaders);
+        });
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/council/advance') {
+        return readBody(req, function (err, body) {
+          if (err) return sendJson(res, 400, { error: err.error }, baseHeaders);
+          var r = store.advanceProposal(me.userId, str(body.proposalId, 64), String(body.action || ''), { activeParticipants: store.countMembers() });
+          if (r.error) return sendJson(res, r.error === 'proposal not found' ? 404 : (r.error === 'unsupported action' ? 400 : 409), { error: r.error }, baseHeaders);
+          return sendJson(res, 200, { proposal: r.proposal }, baseHeaders);
         });
       }
 
@@ -776,6 +870,8 @@ function createServer(store, options) {
           if (!payment) return sendJson(res, 404, { error: 'payment not found' }, baseHeaders);
           if (payment.userId !== me.userId) return sendJson(res, 403, { error: 'forbidden' }, baseHeaders);
           if (payment.status !== 'paid') {
+            var mOrder = store.getOrder(payment.orderId);
+            if (!mOrder || mOrder.status !== 'pending_payment') return sendJson(res, 409, { error: '订单已取消、超时或已支付，无法再确认' }, baseHeaders);
             store.markPaymentPaid(payment.paymentId, 'mock-' + payment.paymentId);
             store.markOrderPaid(payment.orderId, { paymentId: payment.paymentId, provider: 'mock', transactionId: 'mock-' + payment.paymentId });
           }

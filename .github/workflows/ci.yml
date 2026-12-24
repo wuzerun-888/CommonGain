@@ -33,5 +33,9 @@ jobs:
         run: node tests/safety-commerce.test.js
       - name: 统一 APP 集市与安全中心联调测试
         run: node tests/unified-market.test.js
+      - name: 阶段 3（成员资格 / 在线议事一人一票 / 订单超时 / 审核后台限流）
+        run: node tests/p3-membership-council.test.js
+      - name: 统一 APP 在线议事联调测试
+        run: node tests/unified-council.test.js
       - name: 移动端原生外壳校验
         run: node tests/mobile.test.js

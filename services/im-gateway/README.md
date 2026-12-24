@@ -2,6 +2,7 @@
 
 > 阶段 1 的在线服务：零第三方依赖、单进程、**SQLite 持久化**（Node ≥ 22.5 内置 `node:sqlite`，WAL 模式），同时可同源托管统一 APP 静态页面。
 > P2 追加：**内容安全**（敏感词拦截、拉黑、举报、口令保护的人工审核后台）与**交易闭环**（商家入驻、商品、订单、支付通道）。
+> P3 追加：**成员资格**（登录即建档、服务端发放唯一成员编号 `CG-000001…`，实名认证待接入）、**在线议事**（服务端提案 / 讨论 / 一人一票、同一账号只能一票可改票、提案人推进阶段与计票）、**待支付订单 30 分钟超时自动取消并回补库存**、**审核后台登录审计与失败限流**（同 IP 连续 5 次口令错误锁定 10 分钟）。
 > 仍**不是**完整生产版：不含实名认证、真实资金托管与分账清算、消息推送和多实例扩展；默认支付通道是不产生真实扣款的 **mock 测试通道**，真实收款须配置持牌支付网关 webhook。公开运营前须完成《共盈沟通技术方案》§4 合规清单（见 `docs/architecture/在线服务部署指南.md` 第 11 节）。
 
 ## 运行
@@ -73,6 +74,19 @@ P2 新增环境变量：
 | POST | `/v1/payments/mock/confirm` | **仅 mock 模式**：确认模拟支付 `{ paymentId }`（幂等），订单进入 `paid` |
 | POST | `/v1/payments/notify` | **仅 webhook 模式**（无需登录）：持牌网关异步回调，请求体 `{ paymentId, orderId, amountCents, status }`，请求头 `X-Pay-Sign` = `HMAC-SHA256(CG_PAY_WEBHOOK_TOKEN, "paymentId|orderId|amountCents|status")`，校验金额一致后幂等入账 |
 
+**P3 成员资格与在线议事**（鉴权后）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/v1/me` | 返回 `{ user, member }`；`member = { memberNo: "CG-000001", joinedAt, status, realnameVerified: false }`（首次登录自动建档，登录接口同样返回 `member`） |
+| GET / POST | `/v1/council/proposals` | 提案列表（含 `myVote`、`commentCount`、`activeParticipants`=当前成员数） / 发起提案 `{ title, category: "product"\|"rule"\|"tech"\|"params", problem, solution, risk, review, metric?, scope?, rollback?, trialDays? }`（敏感词拦截；进入讨论阶段） |
+| GET | `/v1/council/proposal?proposalId=` | 提案详情 + 讨论列表 + 成员数 |
+| POST | `/v1/council/vote` | 一人一票 `{ proposalId, choice: "for"\|"against"\|"abstain" }`：按账号唯一计票（重复返回 `duplicate`，改票只更新自己），仅表决中可投；`params` 讨论阶段即可表态；`tech` 不进入表决；已截止 409 |
+| POST | `/v1/council/comment` | 发表讨论 `{ proposalId, text }`（2-240 字，敏感词拦截） |
+| POST | `/v1/council/advance` | 提案人推进阶段 `{ proposalId, action: "start-vote"\|"close" }`；`close` 计票：`rule` 需 2/3 且赞成 ≥ 7，普通需过半且赞成 ≥ 5，参与人数 ≥ 成员数 20%，否则 `opinion` 或 `not_passed`；通过则按 `trialDays` 设置试点到期时间 |
+
+**P3 交易与审核后台加固**：待支付订单超过 30 分钟未支付在查单 / 列表 / 下单前惰性取消（`cancelReason: "timeout"`）并回补库存；`POST /v1/admin/login` 校验口令并写审计 `admin.login`；同一 IP 连续 5 次口令错误（10 分钟窗口）返回 429 `retryAfter`，锁定期间正确口令也拒绝，失败写入审计 `admin.login_fail`。
+
 **审核后台**（公开路由，`X-Admin-Token` 或 `Authorization: Bearer <CG_ADMIN_TOKEN>`，否则 401；所有处置写入审计日志）：
 
 | 方法 | 路径 | 说明 |
@@ -110,4 +124,6 @@ node tests/online-client.test.js     # cloud.js 客户端对接真实网关
 node tests/unified-online.test.js    # 统一 APP 双用户在线联调（自动上线、缓存、SSE、投票、退出）
 node tests/safety-commerce.test.js   # P2 后端：敏感词/拉黑/举报/审核后台/商家入驻/商品/订单/支付（mock 与 webhook 验签）
 node tests/unified-market.test.js    # 统一 APP 阶段 2 联调：集市下单→支付→发货→收货、举报/拉黑/敏感词拦截、离线诚实提示
+node tests/p3-membership-council.test.js # P3 后端：成员资格、在线议事一人一票、订单超时取消、审核后台限流
+node tests/unified-council.test.js   # 统一 APP 阶段 3 联调：成员编号、在线提案/讨论/投票/改票、退出恢复本地
 ```

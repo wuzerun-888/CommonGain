@@ -7,6 +7,9 @@
 var crypto = require('crypto');
 
 function newId(prefix, bytes) { return prefix + '-' + crypto.randomBytes(bytes || 5).toString('hex'); }
+var DAY_MS = 24 * 3600 * 1000;
+var ORDER_TTL_MS = 30 * 60 * 1000; /* 待支付订单 30 分钟未支付自动取消并回补库存 */
+var COUNCIL_CATS = { product: 'mixed', rule: 'value', tech: 'fact', params: 'value' };
 function now() { return Date.now(); }
 function copy(o) { return JSON.parse(JSON.stringify(o)); }
 
@@ -225,6 +228,7 @@ function install(proto) {
 
   proto.createOrder = function (buyer, input) {
     var self = this;
+    this._expireOrders();
     var items = [];
     var total = 0;
     var merchantId = null;
@@ -269,12 +273,33 @@ function install(proto) {
     return { ok: true, order: copy(order) };
   };
 
+  /* 待支付超时：惰性清理（查单 / 列表 / 下单前各跑一次），超过 ORDER_TTL_MS 未支付 → 取消并回补库存 */
+  proto._expireOrders = function (nowMs) {
+    var cutoff = (nowMs || now()) - ORDER_TTL_MS;
+    var self = this;
+    var expired = [];
+    this._docAll('order').forEach(function (o) {
+      if (o.status === 'pending_payment' && o.createdAt <= cutoff) {
+        o.status = 'cancelled';
+        o.cancelReason = 'timeout';
+        o.cancelledAt = now();
+        o.updatedAt = now();
+        self._restockOrder(o);
+        self._docPut('order', o.orderId, o);
+        expired.push(o.orderId);
+      }
+    });
+    return expired;
+  };
+
   proto.getOrder = function (orderId) {
+    this._expireOrders();
     var d = this._docGet('order', orderId);
     return d ? copy(d) : null;
   };
 
   proto.listOrders = function (filter) {
+    this._expireOrders();
     filter = filter || {};
     return this._docAll('order')
       .filter(function (o) {
@@ -385,6 +410,155 @@ function install(proto) {
     return { ok: true, payment: copy(p) };
   };
 
+  /* ---------- 成员资格（使用者即所有者：一人一份等额成员资格） ---------- */
+
+  proto.ensureMember = function (user) {
+    var m = this._docGet('member', user.userId);
+    if (m) {
+      if (m.name !== user.name) { m.name = user.name; this._docPut('member', user.userId, m); }
+      return copy(m);
+    }
+    var ctr = this._docGet('meta', 'memberSeq') || { seq: 0 };
+    ctr.seq = (ctr.seq || 0) + 1;
+    this._docPut('meta', 'memberSeq', ctr);
+    m = {
+      userId: user.userId, memberNo: 'CG-' + String(ctr.seq).padStart(6, '0'), name: user.name,
+      joinedAt: now(), status: 'active', realnameVerified: false
+    };
+    this._docPut('member', user.userId, m);
+    return copy(m);
+  };
+
+  proto.getMember = function (userId) {
+    var d = this._docGet('member', userId);
+    return d ? copy(d) : null;
+  };
+
+  proto.countMembers = function () { return this._docAll('member').length; };
+
+  /* ---------- 议事（服务端提案 / 讨论 / 一人一票，同一 userId 只能一票、可改票） ---------- */
+
+  function proposalOut(p, myVote, commentCount) {
+    var o = copy(p);
+    o.myVote = myVote || null;
+    o.commentCount = commentCount || 0;
+    return o;
+  }
+
+  proto.createProposal = function (user, input) {
+    var rec = {
+      proposalId: newId('c', 5), title: input.title, category: input.category,
+      kind: COUNCIL_CATS[input.category] || 'value',
+      authorId: user.userId, author: user.name,
+      phase: 'discuss', outcome: null, votes: { 'for': 0, against: 0, abstain: 0 },
+      problem: input.problem || '', solution: input.solution || '', risk: input.risk || '', review: input.review || '',
+      metric: input.metric || '', scope: input.scope || '', rollback: input.rollback || '',
+      trialDays: input.trialDays || (input.category === 'rule' ? 60 : 30), trialEndsAt: null, sunset: false,
+      createdAt: now(), deadline: now() + (input.category === 'rule' ? 14 : 7) * DAY_MS, updatedAt: now()
+    };
+    this._docPut('proposal', rec.proposalId, rec);
+    return { ok: true, proposal: proposalOut(rec, null, 0) };
+  };
+
+  proto.getProposal = function (proposalId, userId) {
+    var p = this._docGet('proposal', proposalId);
+    if (!p) return null;
+    var v = userId ? this._docGet('councilvote', proposalId + '|' + userId) : null;
+    var n = this._docAll('councilcomment').filter(function (c) { return c.proposalId === proposalId; }).length;
+    return proposalOut(p, v ? v.choice : null, n);
+  };
+
+  proto.listProposals = function (userId) {
+    var self = this;
+    var comments = this._docAll('councilcomment');
+    return this._docAll('proposal')
+      .sort(function (a, b) { return b.createdAt - a.createdAt; })
+      .map(function (p) {
+        var v = userId ? self._docGet('councilvote', p.proposalId + '|' + userId) : null;
+        var n = comments.filter(function (c) { return c.proposalId === p.proposalId; }).length;
+        return proposalOut(p, v ? v.choice : null, n);
+      });
+  };
+
+  proto.voteProposal = function (userId, proposalId, choice) {
+    if (['for', 'against', 'abstain'].indexOf(choice) < 0) return { error: 'invalid choice' };
+    var p = this._docGet('proposal', proposalId);
+    if (!p) return { error: 'proposal not found' };
+    if (p.category === 'tech') return { error: '技术实现不进入表决' };
+    var isOpinion = p.category === 'params';
+    if (p.phase !== 'vote' && !(isOpinion && p.phase === 'discuss')) {
+      return { error: p.phase === 'closed' ? '该提案已截止' : '该提案还在讨论阶段，尚未进入表决' };
+    }
+    var key = proposalId + '|' + userId;
+    var prev = this._docGet('councilvote', key);
+    if (prev && prev.choice === choice) return { ok: true, duplicate: true, proposal: this.getProposal(proposalId, userId) };
+    if (prev) p.votes[prev.choice] = Math.max(0, (p.votes[prev.choice] || 0) - 1);
+    p.votes[choice] = (p.votes[choice] || 0) + 1;
+    p.updatedAt = now();
+    this._docPut('councilvote', key, { proposalId: proposalId, userId: userId, choice: choice, at: now() });
+    this._docPut('proposal', proposalId, p);
+    return { ok: true, changed: !!prev, proposal: this.getProposal(proposalId, userId) };
+  };
+
+  proto.commentProposal = function (user, proposalId, text) {
+    var p = this._docGet('proposal', proposalId);
+    if (!p) return { error: 'proposal not found' };
+    var rec = { commentId: newId('cc', 5), proposalId: proposalId, authorId: user.userId, author: user.name, text: text, at: now() };
+    this._docPut('councilcomment', rec.commentId, rec);
+    return { ok: true, comment: copy(rec) };
+  };
+
+  proto.listProposalComments = function (proposalId) {
+    return this._docAll('councilcomment')
+      .filter(function (c) { return c.proposalId === proposalId; })
+      .sort(function (a, b) { return a.at - b.at; })
+      .map(copy);
+  };
+
+  proto.advanceProposal = function (userId, proposalId, action, opts) {
+    opts = opts || {};
+    var p = this._docGet('proposal', proposalId);
+    if (!p) return { error: 'proposal not found' };
+    if (p.authorId !== userId) return { error: '只有提案人可以推进提案阶段' };
+    if (action === 'start-vote') {
+      if (p.phase !== 'discuss') return { error: '只有讨论中的提案可以进入表决' };
+      p.phase = 'vote';
+      p.deadline = now() + 7 * DAY_MS;
+      p.updatedAt = now();
+      this._docPut('proposal', proposalId, p);
+      return { ok: true, proposal: this.getProposal(proposalId, userId) };
+    }
+    if (action === 'close') {
+      if (p.phase !== 'vote') return { error: '只有表决中的提案可以截止计票' };
+      p.phase = 'closed';
+      if (p.category === 'params' || p.category === 'tech') {
+        p.outcome = 'opinion';
+      } else {
+        var v = p.votes;
+        var valid = v['for'] + v.against;
+        var total = valid + v.abstain;
+        var isRule = p.category === 'rule';
+        var minFor = isRule ? 7 : 5;
+        var minVoters = Math.ceil((Number(opts.activeParticipants) || 0) * 0.2);
+        var ratio = valid > 0 ? v['for'] / valid : 0;
+        var passed = valid > 0 && ratio >= (isRule ? 2 / 3 : 0.5) && v['for'] >= minFor;
+        if (total < minVoters) p.outcome = 'opinion';
+        else p.outcome = passed ? 'passed' : 'not_passed';
+        if (p.outcome === 'passed') {
+          var days = p.trialDays || (isRule ? 60 : 30);
+          p.trialDays = days;
+          p.trialEndsAt = now() + days * DAY_MS;
+          p.sunset = true;
+          if (!p.rollback) p.rollback = '复核不达标即回滚并重新公开讨论';
+        }
+      }
+      p.updatedAt = now();
+      this._docPut('proposal', proposalId, p);
+      return { ok: true, proposal: this.getProposal(proposalId, userId) };
+    }
+    return { error: 'unsupported action' };
+  };
+
   /* ---------- 审核后台概览 ---------- */
 
   proto.adminOverview = function () {
@@ -403,9 +577,11 @@ function install(proto) {
       ordersTotal: orders.length,
       paidOrders: paidOrders,
       pendingShip: orders.filter(function (o) { return o.status === 'paid'; }).length,
-      gmvCents: gmv
+      gmvCents: gmv,
+      members: this._docAll('member').length,
+      proposals: this._docAll('proposal').length
     };
   };
 }
 
-module.exports = { install: install };
+module.exports = { install: install, ORDER_TTL_MS: ORDER_TTL_MS };

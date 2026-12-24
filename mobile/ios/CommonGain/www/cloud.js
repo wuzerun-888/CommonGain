@@ -1,6 +1,7 @@
 /* 共盈 · 在线服务客户端（P1，零依赖）
  * 对接 services/im-gateway：设备 / 手机验证码登录、好友、会话、消息、已读、SSE 实时流；
- * P2 追加：拉黑 / 举报、商家入驻、商品、订单、支付（mock 测试通道 / 持牌网关跳转）。
+ * P2 追加：拉黑 / 举报、商家入驻、商品、订单、支付（mock 测试通道 / 持牌网关跳转）；
+ * P3：成员档案（me 返回 member）与议事（proposals / voteProposal / commentProposal / advanceProposal）。
  * 同时适用于浏览器（fetch + EventSource）与 Node 测试（注入 fetchImpl / EventSource）。
  */
 (function (root, factory) {
@@ -120,6 +121,14 @@
       refundOrder: function (orderId) { return request('POST', '/v1/orders/refund', { orderId: orderId }); },
       payOrder: function (orderId) { return request('POST', '/v1/orders/pay', { orderId: orderId }); },
       mockConfirm: function (paymentId) { return request('POST', '/v1/payments/mock/confirm', { paymentId: paymentId }); },
+
+      /* 议事（P3）：服务端提案 / 讨论 / 一人一票 */
+      proposals: function () { return request('GET', '/v1/council/proposals'); },
+      proposal: function (proposalId) { return request('GET', '/v1/council/proposal?proposalId=' + encodeURIComponent(proposalId || '')); },
+      createProposal: function (payload) { return request('POST', '/v1/council/proposals', payload || {}); },
+      voteProposal: function (proposalId, choice) { return request('POST', '/v1/council/vote', { proposalId: proposalId, choice: choice }); },
+      commentProposal: function (proposalId, text) { return request('POST', '/v1/council/comment', { proposalId: proposalId, text: text }); },
+      advanceProposal: function (proposalId, action) { return request('POST', '/v1/council/advance', { proposalId: proposalId, action: action }); },
 
       subscribe: function (handlers) { return connectStream(handlers || {}); }
     };

@@ -57,7 +57,7 @@
   var actor = null;
   var syncChannel = null;
   var lastQuotaWarn = 0;
-  var cloud = { client: null, status: 'offline', user: null, baseUrl: '', token: '', deviceId: '', es: null, error: '' };
+  var cloud = { client: null, status: 'offline', user: null, member: null, baseUrl: '', token: '', deviceId: '', es: null, error: '' };
 
   function esc(s) { return kit.esc(s); }
   function val(id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }
@@ -387,6 +387,7 @@
     return all[a];
   }
   function voteOf(p, a) {
+    if (isOnline() && p && p.myVote !== undefined) return p.myVote || null;
     return actorVotes(a || currentActor())[p.id] || null;
   }
 
@@ -521,6 +522,7 @@ var CLOUD_KEY = 'cloud';
       cloud.baseUrl = String(saved.baseUrl || '');
       cloud.token = String(saved.token || '');
       cloud.user = saved.user || null;
+      cloud.member = saved.member || null;
     }
     cloud.deviceId = store.read(DEVICE_KEY, '');
     if (!cloud.deviceId) {
@@ -529,7 +531,7 @@ var CLOUD_KEY = 'cloud';
     }
   }
   function cloudSave() {
-    store.write(CLOUD_KEY, { baseUrl: cloud.baseUrl, token: cloud.token, user: cloud.user });
+    store.write(CLOUD_KEY, { baseUrl: cloud.baseUrl, token: cloud.token, user: cloud.user, member: cloud.member });
   }
   function isOnline() { return cloud.status === 'online' && !!cloud.token && !!cloud.user; }
   function myUserId() { return cloud.user ? cloud.user.userId : null; }
@@ -621,6 +623,7 @@ var CLOUD_KEY = 'cloud';
     render();
     return cloud.client.me().then(function (r) {
       cloud.user = r.user;
+      cloud.member = r.member || cloud.member || null;
       cloudSave();
       state.nickname = cloud.user.name;
       return cloudSyncAll();
@@ -647,7 +650,8 @@ var CLOUD_KEY = 'cloud';
 
   function cloudLogout() {
     if (cloud.es) { try { cloud.es.close(); } catch (e) { /* 忽略 */ } }
-    cloud.es = null; cloud.token = ''; cloud.user = null; cloud.status = 'offline'; cloud.error = '';
+    cloud.es = null; cloud.token = ''; cloud.user = null; cloud.member = null; cloud.status = 'offline'; cloud.error = '';
+    restoreCouncilLocal();
     cloud.client = CloudClient ? CloudClient.createClient({ baseUrl: cloud.baseUrl }) : null;
     cloudSave();
     setActor('me');
@@ -828,7 +832,7 @@ var CLOUD_KEY = 'cloud';
     }).then(function () {
       cloudRebuildNames();
       save();
-      return cloudPullMarket();
+      return Promise.all([cloudPullMarket(), cloudPullCouncil()]);
     }).then(function () { safeRender(); }).catch(function () { /* 断线时保留本机缓存 */ });
   }
 
@@ -872,6 +876,71 @@ var CLOUD_KEY = 'cloud';
   }
 
   function yuanFmt(cents) { return '¥' + (Number(cents || 0) / 100).toFixed(2); }
+
+  /* ---------- 议事在线化（P3）：服务端提案 / 讨论 / 一人一票 ---------- */
+
+  function mapCloudProposal(p) {
+    return normalizeProposal({
+      id: p.proposalId, title: p.title, category: p.category, author: p.author, authorId: p.authorId || null,
+      phase: p.phase, outcome: p.outcome || null,
+      votes: p.votes || { 'for': 0, against: 0, abstain: 0 },
+      problem: p.problem || '', solution: p.solution || '', risk: p.risk || '', review: p.review || '',
+      kind: p.kind, metric: p.metric || '', scope: p.scope || '', rollback: p.rollback || '',
+      trialDays: p.trialDays || 0, trialEndsAt: p.trialEndsAt || null, sunset: !!p.sunset,
+      minorityOpinions: [], responses: [], forecasts: [],
+      createdAt: p.createdAt, deadline: p.deadline,
+      commentCount: p.commentCount || 0, myVote: p.myVote || null
+    });
+  }
+
+  function restoreCouncilLocal() {
+    var bak = state && state.council ? state.council._localBackup : null;
+    if (!bak) return;
+    state.council.proposals = bak.proposals || [];
+    state.council.comments = bak.comments || {};
+    state.council.myVotes = bak.myVotes || {};
+    state.council.activeParticipants = bak.activeParticipants || 0;
+    state.council._localBackup = null;
+    state.council.opened = {};
+    state.council.online = false;
+    save();
+  }
+
+  function cloudPullCouncil() {
+    if (!isOnline() || !cloud.client) return Promise.resolve();
+    return cloud.client.proposals().then(function (r) {
+      var c = state.council;
+      if (!c._localBackup) c._localBackup = { proposals: c.proposals, comments: c.comments, myVotes: c.myVotes, activeParticipants: c.activeParticipants };
+      var list = (r.proposals || []).map(mapCloudProposal);
+      c.proposals = list;
+      c.activeParticipants = r.activeParticipants || 0;
+      c.online = true;
+      c.opened = c.opened || {};
+      var mine = {};
+      list.forEach(function (p) { if (p.myVote) mine[p.id] = p.myVote; });
+      c.myVotes = { me: mine };
+      save();
+      safeRender();
+    }).catch(function () { /* 断线保留缓存 */ });
+  }
+
+  function cloudLoadProposal(id) {
+    if (!isOnline() || !cloud.client) return Promise.resolve();
+    return cloud.client.proposal(id).then(function (r) {
+      var c = state.council;
+      var p = mapCloudProposal(r.proposal);
+      var idx = -1;
+      for (var i = 0; i < c.proposals.length; i++) if (c.proposals[i].id === id) idx = i;
+      if (idx >= 0) c.proposals[idx] = p; else c.proposals.unshift(p);
+      c.comments[id] = (r.comments || []).map(function (cm) { return { id: cm.commentId, author: cm.author, text: cm.text, at: cm.at }; });
+      c.activeParticipants = r.activeParticipants || c.activeParticipants;
+      c.opened = c.opened || {};
+      c.opened[id] = true;
+      if (p.myVote) { c.myVotes.me = c.myVotes.me || {}; c.myVotes.me[id] = p.myVote; }
+      save();
+      safeRender();
+    }).catch(function (e) { kit.toast(cloudErrText(e)); });
+  }
 
   function cloudPullMarket() {
     if (!cloud.client || !isOnline()) return Promise.resolve();
@@ -1208,8 +1277,8 @@ function buildBackup() {
       '<section class="hero">' +
         '<div class="hero-kicker">一个 APP · 电商生态 + 信息生态</div>' +
         '<h1>你好，' + esc(state.nickname) + '</h1>' +
-        '<p>在这里，使用者就是所有者：实名即得一份等额成员资格（规划中），贡献按规则分账。</p>' +
-        '<div class="member-strip"><span class="member-dot"></span>等额成员资格 · 编号 ' + esc(state.memberNo) + ' · 不可交易、不承诺收益</div>' +
+        '<p>在这里，使用者就是所有者：在线登录即得一份等额成员资格，贡献按规则分账。</p>' +
+        '<div class="member-strip"><span class="member-dot"></span>等额成员资格 · 编号 ' + esc(isOnline() && cloud.member ? cloud.member.memberNo : state.memberNo) + ' · 不可交易、不承诺收益</div>' +
         '<div class="hero-stats">' +
           '<div><b>' + state.score + '</b><span>贡献分（预演）</span></div>' +
           '<div><b>' + state.chat.contacts.length + '</b><span>好友</span></div>' +
@@ -1585,14 +1654,17 @@ function buildBackup() {
         '<div class="tag-row"><span class="track-tag track-' + kind + '">' + esc(TRACKS[kind].label) + '</span>' +
           (voteBlocked(p) ? '<span class="warn-tag">异议待回应</span>' : '') + trialBadge(p) + '</div>' +
         '<h3>' + esc(p.title) + '</h3>' +
-        '<p class="byline">' + esc(p.author) + ' · ' + esc(kit.fmtDate(p.createdAt)) + ' · 讨论 ' + ((state.council.comments[p.id] || []).length) + ' 条</p>' +
+        '<p class="byline">' + esc(p.author) + ' · ' + esc(kit.fmtDate(p.createdAt)) + ' · 讨论 ' + (isOnline() ? (p.commentCount || 0) : ((state.council.comments[p.id] || []).length)) + ' 条</p>' +
         (p.phase !== 'discuss' ? '<div class="bar"><i class="bar-for" style="width:' + wf + '%"></i><i class="bar-against" style="width:' + wa + '%"></i></div>' +
           '<div class="bar-legend"><span>赞成 ' + p.votes['for'] + '</span><span>反对 ' + p.votes.against + '</span><span>弃权 ' + p.votes.abstain + '</span></div>' : '') +
         '</article>';
     }).join('') || '<p class="empty">这个类别下还没有提案。</p>';
 
     return '<main class="page">' +
-      '<div class="page-head"><h1>议事</h1><p>公开提案、公开讨论、一人一票；贡献多少不增加表决票数。投票定取舍，证据定事实，记分定发言权；试点到期自动失效。</p></div>' +
+      '<div class="page-head"><h1>议事</h1><p>公开提案、公开讨论、一人一票；贡献多少不增加表决票数。投票定取舍，证据定事实，记分定发言权；试点到期自动失效。' + (isOnline() ? '当前参与成员 ' + (state.council.activeParticipants || 0) + ' 人。' : '') + '</p></div>' +
+      (isOnline()
+        ? '<div class="notice">在线模式：提案、讨论与表决由服务端统一记录；<b>一人一票</b>按账号唯一计票，同一账号重复投票只更新自己的选择。</div>'
+        : '') +
       '<div class="chip-row">' + chips + '<button class="btn btn-primary btn-sm push-right" data-action="nav" data-page="proposal-new">发起提案</button></div>' +
       '<div class="list">' + cards + '</div>' +
       '</main>';
@@ -1606,6 +1678,11 @@ function buildBackup() {
     var cat = CATS[p.category];
     var t = tally(p);
     var myVote = voteOf(p);
+    if (isOnline() && !(state.council.opened && state.council.opened[p.id])) {
+      setTimeout(function () { cloudLoadProposal(p.id); }, 0);
+      return '<main class="page detail"><button class="back-btn" data-action="nav" data-page="council">← 议事</button>' +
+        '<div class="card detail-card"><h1>' + esc(p.title) + '</h1><p class="muted">正在从服务端加载提案与讨论…</p></div></main>';
+    }
     var comments = state.council.comments[p.id] || [];
     var kind = kindOf(p);
     var blocked = voteBlocked(p);
@@ -1631,7 +1708,7 @@ function buildBackup() {
         blockNotice +
         (needsMetric(p) && !p.metric ? '<div class="objection-block">缺少可证伪指标与复算方式：只能继续讨论，不进入表决。</div>' : '') +
         (needsScope(p) && !p.scope ? '<div class="objection-block">缺少受影响范围与替代选项：须补充后再进入表决。</div>' : '') +
-        '<button class="btn btn-ghost btn-sm" data-action="start-vote" data-id="' + p.id + '">演示：模拟维护者初审通过 → 进入表决</button></section>';
+        '<button class="btn btn-ghost btn-sm" data-action="start-vote" data-id="' + p.id + '">' + (isOnline() ? '' : '演示：') + '模拟维护者初审通过 → 进入表决</button></section>';
     } else {
       var wf = Math.round(p.votes['for'] / Math.max(t.total, 1) * 100);
       var wa = Math.round(p.votes.against / Math.max(t.total, 1) * 100);
@@ -1649,7 +1726,7 @@ function buildBackup() {
           progRow('参与人数', t.total + ' / 至少 ' + t.minVoters, t.votersOk) +
           progRow('赞成率（有效票）', Math.round(t.ratio * 100) + '% / 需要 ' + Math.round(t.ratioNeeded * 100) + '%', t.ratioOk) +
         '</div>' +
-        (p.phase === 'vote' ? '<button class="btn btn-ghost btn-sm' + (blocked ? ' is-disabled' : '') + '"' + (blocked ? ' disabled' : '') + ' data-action="close-proposal" data-id="' + p.id + '">演示：模拟截止计票</button>' : '') +
+        (p.phase === 'vote' ? '<button class="btn btn-ghost btn-sm' + (blocked ? ' is-disabled' : '') + '"' + (blocked ? ' disabled' : '') + ' data-action="close-proposal" data-id="' + p.id + '">' + (isOnline() ? '' : '演示：') + '模拟截止计票</button>' : '') +
         (p.phase === 'closed' ? '<div class="outcome outcome-' + meta.cls + '"><strong>' + esc(meta.label) + '</strong><p>' + esc(outcomeMsg) + '</p></div>' : '') +
         '</section>';
     }
@@ -2039,8 +2116,8 @@ function buildBackup() {
       '<section class="card block profile-card">' + avatar(myName, 'lg') +
         '<h1>' + esc(myName) + '</h1><p class="muted small">' + (a === 'me'
           ? (isOnline()
-            ? '在线账号 · 用户 ID ' + esc(myUserId()) + (cloud.user.phoneMasked ? ' · 手机 ' + esc(cloud.user.phoneMasked) : '') + ' · 等额成员资格（规划中）'
-            : '等额成员资格（规划中） · 编号 ' + esc(state.memberNo) + ' · 加入于 ' + esc(kit.fmtDate(state.joinedAt)))
+            ? '在线成员 · 编号 ' + esc(cloud.member ? cloud.member.memberNo : state.memberNo) + (cloud.user.phoneMasked ? ' · 手机 ' + esc(cloud.user.phoneMasked) : '') + ' · 实名认证待接入'
+            : '等额成员资格（离线演示编号） · ' + esc(state.memberNo) + ' · 加入于 ' + esc(kit.fmtDate(state.joinedAt)))
           : '演示身份（虚构） · 仅用于本机多身份体验，不代表真实账号') + '</p>' +
         '<div class="profile-actions">' + (a === 'me' ? '<button class="btn btn-ghost btn-sm" data-action="edit-nick">修改昵称</button>' : '') + '</div>' +
         '<div class="stats"><div><b>' + state.score + '</b><span>贡献分（预演）</span></div>' +
@@ -2058,8 +2135,8 @@ function buildBackup() {
                 avatar(it.name, 'sm') + '<span class="identity-main"><b>' + esc(it.name) + '</b><span>' + esc(it.note) + '</span></span>' +
                 (cur ? '<em class="current-tag">当前</em>' : '<span class="chevron">›</span>') + '</button>';
             }).join('') + '</div>') + '</section>' +
-      '<section class="card block"><h2 class="block-title">使用者即所有者（规划中）</h2>' +
-        '<p class="muted small">平台由使用它的人共同拥有：每位实名使用者与参与共建者各获一份等额成员资格，不可转让、不可交易、不承诺收益；一人一票参与治理，贡献记录决定贡献分账资格（可能为零）。</p></section>' +
+      '<section class="card block"><h2 class="block-title">使用者即所有者</h2>' +
+        '<p class="muted small">平台由使用它的人共同拥有：每位实名使用者与参与共建者各获一份等额成员资格（在线登录即自动建档发放成员编号；实名认证待接入），不可转让、不可交易、不承诺收益；一人一票参与治理（在线议事由服务端按账号唯一计票），贡献记录决定贡献分账资格（可能为零）。</p></section>' +
       '<section class="card block"><h2 class="block-title">我的表决</h2>' + myVotes + '</section>' +
       '<section class="card block"><h2 class="block-title">贡献记录</h2>' + contribHtml + '</section>' +
       '<div class="btn-stack">' +
@@ -2089,7 +2166,7 @@ function buildBackup() {
       '<section class="card block"><h2 class="block-title">平台归谁：使用者即所有者</h2>' +
         '<ul class="rule-bullets">' +
           '<li>平台由使用它的人共同拥有，不是由少数出资者拥有；</li>' +
-          '<li>每位实名使用者与参与共建者各获一份等额成员资格（规划中），一人一票，不按出资或贡献加权票数；</li>' +
+          '<li>每位实名使用者与参与共建者各获一份等额成员资格（在线登录即建档发放编号，实名认证待接入），一人一票，不按出资或贡献加权票数；</li>' +
           '<li>成员资格不可转让、不可交易、不承诺收益，不构成证券或出资凭证；</li>' +
           '<li>贡献记录决定贡献分账资格：来自当期真实收入、按贡献计算，可能为零。</li>' +
         '</ul></section>' +
@@ -2717,6 +2794,18 @@ function buildBackup() {
     var p = findProposal(id);
     if (!p || p.phase !== 'vote') return;
     if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先回应后才能继续表决'); return; }
+    if (isOnline() && cloud.client) {
+      cloud.client.voteProposal(id, vote).then(function (r) {
+        var np = mapCloudProposal(r.proposal);
+        for (var i = 0; i < state.council.proposals.length; i++) if (state.council.proposals[i].id === id) state.council.proposals[i] = np;
+        state.council.myVotes.me = state.council.myVotes.me || {};
+        state.council.myVotes.me[id] = vote;
+        save();
+        kit.toast(r.duplicate ? '你已经投过这一票' : ('已记录：' + ({ 'for': '赞成', against: '反对', abstain: '弃权' }[vote]) + '（一人一票，可改票；服务端按账号唯一计票）'));
+        render();
+      }).catch(function (e) { kit.toast(cloudErrText(e)); });
+      return;
+    }
     var actorId = currentActor();
     var votes = actorVotes(actorId);
     var prev = votes[id];
@@ -2735,6 +2824,13 @@ function buildBackup() {
     if (!p) return;
     var text = val('comment-input');
     if (text.length < 2) { kit.toast('请至少写 2 个字'); return; }
+    if (isOnline() && cloud.client) {
+      cloud.client.commentProposal(id, text.slice(0, 240)).then(function () {
+        kit.toast('已发表（服务端记录）');
+        cloudLoadProposal(id);
+      }).catch(function (e) { kit.toast(cloudErrText(e)); });
+      return;
+    }
     if (!state.council.comments[id]) state.council.comments[id] = [];
     state.council.comments[id].push({ author: state.nickname, text: text.slice(0, 240), at: Date.now() });
     addContrib('在提案下发表讨论', 1, 'council');
@@ -2747,6 +2843,17 @@ function buildBackup() {
     var p = findProposal(id);
     if (!p || p.phase !== 'vote') return;
     if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先回应后才能计票'); return; }
+    if (isOnline() && cloud.client) {
+      cloud.client.advanceProposal(id, 'close').then(function (r) {
+        var np = mapCloudProposal(r.proposal);
+        for (var i = 0; i < state.council.proposals.length; i++) if (state.council.proposals[i].id === id) state.council.proposals[i] = np;
+        save();
+        kit.toast('已截止计票（服务端记录）');
+        cloudPullCouncil();
+        render();
+      }).catch(function (e) { kit.toast(cloudErrText(e)); });
+      return;
+    }
     p.phase = 'closed';
     if (p.category === 'params') p.outcome = 'opinion';
     else {
@@ -2766,6 +2873,16 @@ function buildBackup() {
     if (voteBlocked(p)) { kit.toast('存在未回应的门槛异议，须先逐条回应后才能进入表决'); return; }
     if (needsMetric(p) && !p.metric) { kit.toast('缺少可证伪指标与复算方式，只能继续讨论'); return; }
     if (needsScope(p) && !p.scope) { kit.toast('缺少受影响范围与替代选项，须补充后再进入表决'); return; }
+    if (isOnline() && cloud.client) {
+      cloud.client.advanceProposal(id, 'start-vote').then(function (r) {
+        var np = mapCloudProposal(r.proposal);
+        for (var i = 0; i < state.council.proposals.length; i++) if (state.council.proposals[i].id === id) state.council.proposals[i] = np;
+        save();
+        kit.toast('已进入表决阶段（服务端记录）');
+        render();
+      }).catch(function (e) { kit.toast(cloudErrText(e)); });
+      return;
+    }
     p.phase = 'vote';
     p.deadline = Date.now() + 7 * DAY;
     save();
@@ -2849,6 +2966,25 @@ function buildBackup() {
     if (trialRaw) {
       trialDays = parseInt(trialRaw, 10);
       if (isNaN(trialDays) || trialDays < 1 || trialDays > 365) { kit.toast('试点天数请填 1–365 之间的整数'); return; }
+    }
+    if (isOnline() && cloud.client) {
+      cloud.client.createProposal({
+        title: title.slice(0, 60), category: cat, problem: problem.slice(0, 400), solution: solution.slice(0, 400),
+        risk: risk.slice(0, 300), review: review.slice(0, 300), metric: metric.slice(0, 300), scope: scope.slice(0, 300),
+        rollback: rollback.slice(0, 200), trialDays: trialDays
+      }).then(function (r) {
+        var np = mapCloudProposal(r.proposal);
+        state.council.proposals.unshift(np);
+        state.council.comments[np.id] = [];
+        state.council.opened = state.council.opened || {};
+        state.council.opened[np.id] = true;
+        addContrib('发起提案：' + np.title.slice(0, 14) + (np.title.length > 14 ? '…' : ''), 3, 'council');
+        save();
+        ui.page = 'proposal'; ui.id = np.id;
+        kit.toast('提案已发起并写入服务端，进入讨论阶段');
+        render();
+      }).catch(function (e) { kit.toast(cloudErrText(e)); });
+      return;
     }
     var now = Date.now();
     var p = {
